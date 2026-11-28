@@ -291,8 +291,11 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func handleCharacterInput(_ char: String) {
-        currentBuffer += char
-        updateSuggestions()
+    let typed = shiftEnabled ? char.uppercased() : char
+    if shiftEnabled { shiftEnabled = false }   // এক অক্ষরের জন্য Shift
+    currentBuffer += typed
+    updateSuggestions()
+}
     }
 
     private func handleBackspace() {
