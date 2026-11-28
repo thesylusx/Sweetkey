@@ -3,12 +3,10 @@ options:
   bundleIdPrefix: com.sweet
   deploymentTarget:
     iOS: "16.0"
-  createIntermediateGroups: true
 
 settings:
   base:
     SWIFT_VERSION: "5.9"
-    DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic
     MARKETING_VERSION: "1.0.0"
     CURRENT_PROJECT_VERSION: "1"
@@ -24,7 +22,6 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.sweet.sweetkey
         TARGETED_DEVICE_FAMILY: "1"
-        ENABLE_PREVIEWS: YES
     entitlements:
       path: App/Sweetkey.entitlements
       properties:
@@ -34,19 +31,13 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Sweetkey
-        CFBundleShortVersionString: "$(MARKETING_VERSION)"
-        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         LSRequiresIPhoneOS: true
-        NSMicrophoneUsageDescription: "Sweetkey ভয়েস টাইপিংয়ের জন্য আপনার মাইক্রোফোন ব্যবহার করে।"
-        NSSpeechRecognitionUsageDescription: "Sweetkey আপনার কথাকে টেক্সটে রূপান্তর করতে Apple Speech Recognition ব্যবহার করে।"
+        NSMicrophoneUsageDescription: "ভয়েস টাইপিংয়ের জন্য মাইক্রোফোন প্রয়োজন।"
+        NSSpeechRecognitionUsageDescription: "কথাকে টেক্সটে রূপান্তর করতে স্পিচ রিকগনিশন প্রয়োজন।"
         CFBundleURLTypes:
           - CFBundleURLName: com.sweet.sweetkey
             CFBundleURLSchemes:
               - sweetkey
-        UILaunchScreen:
-          UIColorName: ""
-        UISupportedInterfaceOrientations:
-          - UIInterfaceOrientationPortrait
     dependencies:
       - target: CustomKeyboardExt
         embed: true
@@ -72,8 +63,6 @@ targets:
       path: CustomKeyboardExt/Info.plist
       properties:
         CFBundleDisplayName: Sweetkey Keyboard
-        CFBundleShortVersionString: "$(MARKETING_VERSION)"
-        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.keyboard-service
           NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).KeyboardViewController"
@@ -82,6 +71,3 @@ targets:
             PrefersRightToLeft: false
             PrimaryLanguage: bn
             RequestsOpenAccess: true
-            SupportedLanguages:
-              - bn
-              - en-US
