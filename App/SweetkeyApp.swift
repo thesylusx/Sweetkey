@@ -8,13 +8,16 @@ struct SweetkeyApp: App {
         WindowGroup {
             ContentView()
                 .onOpenURL { url in
-                    if url.scheme == "sweetkey" && url.host == "voice" {
-                        showVoiceInput = true
-                    }
+                    handleURL(url)
                 }
                 .sheet(isPresented: $showVoiceInput) {
                     VoiceInputView()
                 }
         }
+    }
+
+    private func handleURL(_ url: URL) {
+        guard url.scheme == "sweetkey", url.host == "voice" else { return }
+        showVoiceInput = true
     }
 }
