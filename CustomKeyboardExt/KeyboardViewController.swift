@@ -1,10 +1,8 @@
 import UIKit
 
 final class KeyboardViewController: UIInputViewController {
-    // ইঞ্জিন ও ম্যানেজার
     private let engine = BanglaPhoneticEngine()
     
-    // স্টেট
     private var isBanglaMode = true
     private var isNumberMode = false
     private var currentBuffer = ""
@@ -15,6 +13,11 @@ final class KeyboardViewController: UIInputViewController {
     private let suggestionBar = UIScrollView()
     private let suggestionStack = UIStackView()
     private let keyStack = UIStackView()
+    
+    // প্যানেলগুলো
+    private let emojiPanel = EmojiPanel()
+    private let gifPanel = GIFPanel()
+    private let stickerPanel = StickerPanel()
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -24,13 +27,13 @@ final class KeyboardViewController: UIInputViewController {
     private func setupUI() {
         view.backgroundColor = theme.background
         
-        // ১. টুলবার সেটআপ
+        // টুলবার
         toolbar.delegate = self
         toolbar.applyTheme(theme)
         toolbar.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(toolbar)
         
-        // ২. সাজেশন বার সেটআপ
+        // সাজেশন বার
         suggestionBar.showsHorizontalScrollIndicator = false
         suggestionBar.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(suggestionBar)
@@ -40,13 +43,30 @@ final class KeyboardViewController: UIInputViewController {
         suggestionStack.translatesAutoresizingMaskIntoConstraints = false
         suggestionBar.addSubview(suggestionStack)
         
-        // ৩. মেইন কী-বোর্ড স্ট্যাক
+        // মেইন কী-বোর্ড স্ট্যাক
         keyStack.axis = .vertical
         keyStack.spacing = 6
         keyStack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(keyStack)
         
-        // কনস্ট্রেইন্ট সেটআপ
+        // প্যানেলগুলো সেটআপ
+        emojiPanel.delegate = self
+        gifPanel.delegate = self
+        stickerPanel.delegate = self
+        
+        emojiPanel.translatesAutoresizingMaskIntoConstraints = false
+        gifPanel.translatesAutoresizingMaskIntoConstraints = false
+        stickerPanel.translatesAutoresizingMaskIntoConstraints = false
+        
+        view.addSubview(emojiPanel)
+        view.addSubview(gifPanel)
+        view.addSubview(stickerPanel)
+        
+        emojiPanel.isHidden = true
+        gifPanel.isHidden = true
+        stickerPanel.isHidden = true
+        
+        // কনস্ট্রেইন্ট
         NSLayoutConstraint.activate([
             toolbar.topAnchor.constraint(equalTo: view.topAnchor),
             toolbar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -70,13 +90,22 @@ final class KeyboardViewController: UIInputViewController {
             keyStack.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -6)
         ])
         
+        // প্যানেলগুলোর কনস্ট্রেইন্ট (keyStack এর জায়গায় এরা বসবে)
+        for panel in [emojiPanel, gifPanel, stickerPanel] {
+            NSLayoutConstraint.activate([
+                panel.topAnchor.constraint(equalTo: suggestionBar.bottomAnchor, constant: 6),
+                panel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 4),
+                panel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -4),
+                panel.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -6)
+            ])
+        }
+        
         buildKeys()
     }
 
     private func buildKeys() {
         keyStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         
-        // QWERTY লেআউট
         let rows = [
             ["q","w","e","r","t","y","u","i","o","p"],
             ["a","s","d","f","g","h","j","k","l"],
@@ -89,7 +118,6 @@ final class KeyboardViewController: UIInputViewController {
             rowStack.axis = .horizontal
             rowStack.spacing = 5
             rowStack.distribution = .fillProportionally
-            
             for key in row {
                 rowStack.addArrangedSubview(makeKeyButton(title: key))
             }
@@ -106,7 +134,6 @@ final class KeyboardViewController: UIInputViewController {
         button.layer.cornerRadius = 6
         button.layer.masksToBounds = true
         
-        // স্পেশাল বাটন ডিজাইন
         let specialKeys = ["⌫", "⇧", "return", "123", "ABC", "space", "🌐"]
         if specialKeys.contains(title) {
             button.backgroundColor = theme.specialKeyBackground
@@ -125,7 +152,6 @@ final class KeyboardViewController: UIInputViewController {
         return button
     }
 
-    // MARK: - Pop-up Animation
     @objc private func keyTouchDown(_ sender: UIButton) {
         HapticManager.shared.keyTap()
         UIView.animate(withDuration: 0.08, delay: 0, options: .curveEaseOut) {
@@ -165,7 +191,6 @@ final class KeyboardViewController: UIInputViewController {
             updateSuggestions()
         case "123":
             isNumberMode = true
-            // ফেজ ২-এ নাম্বার প্যাড
         case "ABC":
             isNumberMode = false
         default:
@@ -185,10 +210,8 @@ final class KeyboardViewController: UIInputViewController {
         gesture.setTranslation(.zero, in: view)
     }
 
-    // MARK: - Buffer & Suggestions
     private func commitBuffer() {
         guard !currentBuffer.isEmpty else { return }
-        // ইঞ্জিন দিয়ে বাংলায় কনভার্ট করা
         let converted = engine.convert(currentBuffer, language: isBanglaMode ? .bangla : .english)
         textDocumentProxy.insertText(converted)
         currentBuffer = ""
@@ -199,7 +222,6 @@ final class KeyboardViewController: UIInputViewController {
         clearSuggestions()
         guard !currentBuffer.isEmpty else { return }
         
-        // বর্তমান বাফার এবং কনভার্টেড টেক্সট
         let raw = currentBuffer
         let converted = engine.convert(raw, language: isBanglaMode ? .bangla : .english)
         
@@ -225,26 +247,86 @@ final class KeyboardViewController: UIInputViewController {
 
     @objc private func suggestionTapped(_ sender: UIButton) {
         if let text = sender.titleLabel?.text {
-            // সাজেশনে ট্যাপ করলে সরাসরি ইনপুটে বসবে এবং বাফার খালি হবে
             textDocumentProxy.insertText(text)
             currentBuffer = ""
             clearSuggestions()
         }
     }
+    
+    // MARK: - Panel Switching Helpers
+    private func showPanel(_ panel: UIView) {
+        keyStack.isHidden = true
+        emojiPanel.isHidden = true
+        gifPanel.isHidden = true
+        stickerPanel.isHidden = true
+        panel.isHidden = false
+    }
+    
+    private func showKeyboard() {
+        keyStack.isHidden = false
+        emojiPanel.isHidden = true
+        gifPanel.isHidden = true
+        stickerPanel.isHidden = true
+    }
 }
 
 // MARK: - Toolbar Delegate
 extension KeyboardViewController: KeyboardToolbarDelegate {
-    func toolbarDidTapEmoji() { /* ফেজ ৩ */ }
-    func toolbarDidTapGIF() { /* ফেজ ৩ */ }
-    func toolbarDidTapSticker() { /* ফেজ ৩ */ }
+    func toolbarDidTapEmoji() {
+        showPanel(emojiPanel)
+    }
+    func toolbarDidTapGIF() {
+        showPanel(gifPanel)
+    }
+    func toolbarDidTapSticker() {
+        stickerPanel.reloadStickers() // নতুন স্টিকার লোড করবে
+        showPanel(stickerPanel)
+    }
     func toolbarDidTapClipboard() { /* ফেজ ৫ */ }
     func toolbarDidTapAI() { /* ফেজ ৪ */ }
     func toolbarDidTapSettings() { /* ফেজ ৫ */ }
-    
     func toolbarDidTapVoice() {
         if let url = URL(string: "sweetkey://voice") {
             extensionContext?.open(url, completionHandler: nil)
         }
+    }
+}
+
+// MARK: - Panel Delegates
+extension KeyboardViewController: EmojiPanelDelegate {
+    func emojiPanelDidSelect(_ emoji: String) {
+        textDocumentProxy.insertText(emoji)
+    }
+    func emojiPanelDidRequestBackspace() {
+        textDocumentProxy.deleteBackward()
+    }
+    func emojiPanelDidRequestSwitchToABC() {
+        showKeyboard()
+    }
+    func emojiPanelDidRequestSpace() {
+        textDocumentProxy.insertText(" ")
+    }
+}
+
+extension KeyboardViewController: GIFPanelDelegate {
+    func gifPanelDidSelect(url: String) {
+        // কিবোর্ড থেকে সরাসরি ইমেজ পাঠানো যায় না, তাই কপি করে দেওয়া হয়
+        UIPasteboard.general.string = url
+        HapticManager.shared.success()
+        // ব্যবহারকারীকে জানানোর জন্য একটি টোস্ট বা অ্যালার্ট দেখানো যেতে পারে (আপাতত কিবোর্ড বন্ধ হবে না)
+    }
+    func gifPanelDidRequestSwitchToABC() {
+        showKeyboard()
+    }
+}
+
+extension KeyboardViewController: StickerPanelDelegate {
+    func stickerPanelDidSelect(image: UIImage) {
+        // স্টিকার ক্লিপবোর্ডে কপি করা হচ্ছে
+        UIPasteboard.general.image = image
+        HapticManager.shared.success()
+    }
+    func stickerPanelDidRequestSwitchToABC() {
+        showKeyboard()
     }
 }
