@@ -1,18 +1,20 @@
 import UIKit
 
 final class KeyboardViewController: UIInputViewController {
+    // ইঞ্জিন ও ম্যানেজার
+    private let engine = BanglaPhoneticEngine()
+    
+    // স্টেট
     private var isBanglaMode = true
     private var isNumberMode = false
     private var currentBuffer = ""
     private var theme: KeyboardTheme = .defaultDark
     
+    // UI কম্পোনেন্ট
     private let toolbar = KeyboardToolbar()
     private let suggestionBar = UIScrollView()
     private let suggestionStack = UIStackView()
     private let keyStack = UIStackView()
-    private let emojiPanel = UIView() // ফেজ ৩-এ আসবে
-    private let gifPanel = UIView() // ফেজ ৩-এ আসবে
-    private let stickerPanel = UIView() // ফেজ ৩-এ আসবে
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -22,13 +24,13 @@ final class KeyboardViewController: UIInputViewController {
     private func setupUI() {
         view.backgroundColor = theme.background
         
-        // টুলবার সেটআপ
+        // ১. টুলবার সেটআপ
         toolbar.delegate = self
         toolbar.applyTheme(theme)
         toolbar.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(toolbar)
         
-        // সাজেশন বার সেটআপ
+        // ২. সাজেশন বার সেটআপ
         suggestionBar.showsHorizontalScrollIndicator = false
         suggestionBar.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(suggestionBar)
@@ -38,12 +40,13 @@ final class KeyboardViewController: UIInputViewController {
         suggestionStack.translatesAutoresizingMaskIntoConstraints = false
         suggestionBar.addSubview(suggestionStack)
         
-        // মেইন কী-বোর্ড স্ট্যাক
+        // ৩. মেইন কী-বোর্ড স্ট্যাক
         keyStack.axis = .vertical
         keyStack.spacing = 6
         keyStack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(keyStack)
         
+        // কনস্ট্রেইন্ট সেটআপ
         NSLayoutConstraint.activate([
             toolbar.topAnchor.constraint(equalTo: view.topAnchor),
             toolbar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -73,6 +76,7 @@ final class KeyboardViewController: UIInputViewController {
     private func buildKeys() {
         keyStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         
+        // QWERTY লেআউট
         let rows = [
             ["q","w","e","r","t","y","u","i","o","p"],
             ["a","s","d","f","g","h","j","k","l"],
@@ -110,12 +114,10 @@ final class KeyboardViewController: UIInputViewController {
         }
         
         if title == "space" {
-            // স্পেস বারে ড্র্যাগ করে কার্সর মুভ করার জন্য
             let pan = UIPanGestureRecognizer(target: self, action: #selector(handleSpacePan(_:)))
             button.addGestureRecognizer(pan)
         }
         
-        // পপ-আপ অ্যানিমেশন ইভেন্ট
         button.addTarget(self, action: #selector(keyTouchDown(_:)), for: .touchDown)
         button.addTarget(self, action: #selector(keyTouchUp(_:)), for: [.touchUpInside, .touchUpOutside, .touchCancel])
         button.addTarget(self, action: #selector(keyTapped(_:)), for: .touchUpInside)
@@ -126,8 +128,6 @@ final class KeyboardViewController: UIInputViewController {
     // MARK: - Pop-up Animation
     @objc private func keyTouchDown(_ sender: UIButton) {
         HapticManager.shared.keyTap()
-        
-        // পপ-আপ (Callout) ইফেক্ট
         UIView.animate(withDuration: 0.08, delay: 0, options: .curveEaseOut) {
             sender.transform = CGAffineTransform(scaleX: 1.3, y: 1.3)
             sender.layer.zPosition = 1
@@ -165,11 +165,11 @@ final class KeyboardViewController: UIInputViewController {
             updateSuggestions()
         case "123":
             isNumberMode = true
-            // ফেজ ২-এ নাম্বার প্যাডের লজিক আসবে
+            // ফেজ ২-এ নাম্বার প্যাড
         case "ABC":
             isNumberMode = false
         default:
-            currentBuffer += key
+            currentBuffer += key.lowercased()
             updateSuggestions()
         }
     }
@@ -185,39 +185,55 @@ final class KeyboardViewController: UIInputViewController {
         gesture.setTranslation(.zero, in: view)
     }
 
+    // MARK: - Buffer & Suggestions
     private func commitBuffer() {
         guard !currentBuffer.isEmpty else { return }
-        // ফেজ ২-এ এখানে Avro ইঞ্জিন যুক্ত হবে
-        let converted = currentBuffer // আপাতত সোজা টেক্সট বসাচ্ছে
+        // ইঞ্জিন দিয়ে বাংলায় কনভার্ট করা
+        let converted = engine.convert(currentBuffer, language: isBanglaMode ? .bangla : .english)
         textDocumentProxy.insertText(converted)
         currentBuffer = ""
-        suggestionStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        clearSuggestions()
     }
 
     private func updateSuggestions() {
-        suggestionStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        clearSuggestions()
         guard !currentBuffer.isEmpty else { return }
         
-        // ফেজ ২-এ এখানে Avro সাজেশন আসবে
-        let btn = UIButton(type: .system)
-        btn.setTitle(currentBuffer, for: .normal)
-        btn.setTitleColor(theme.accentColor, for: .normal)
-        btn.backgroundColor = theme.keyBackground
-        btn.contentEdgeInsets = UIEdgeInsets(top: 4, left: 12, bottom: 4, right: 12)
-        btn.layer.cornerRadius = 6
-        btn.addTarget(self, action: #selector(suggestionTapped(_:)), for: .touchUpInside)
-        suggestionStack.addArrangedSubview(btn)
+        // বর্তমান বাফার এবং কনভার্টেড টেক্সট
+        let raw = currentBuffer
+        let converted = engine.convert(raw, language: isBanglaMode ? .bangla : .english)
+        
+        var suggestions = [raw, converted]
+        if raw == converted { suggestions.removeLast() }
+        
+        for text in suggestions {
+            let btn = UIButton(type: .system)
+            btn.setTitle(text, for: .normal)
+            btn.setTitleColor(theme.accentColor, for: .normal)
+            btn.titleLabel?.font = .systemFont(ofSize: 16, weight: .medium)
+            btn.backgroundColor = theme.keyBackground
+            btn.contentEdgeInsets = UIEdgeInsets(top: 4, left: 12, bottom: 4, right: 12)
+            btn.layer.cornerRadius = 6
+            btn.addTarget(self, action: #selector(suggestionTapped(_:)), for: .touchUpInside)
+            suggestionStack.addArrangedSubview(btn)
+        }
     }
     
+    private func clearSuggestions() {
+        suggestionStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+    }
+
     @objc private func suggestionTapped(_ sender: UIButton) {
         if let text = sender.titleLabel?.text {
+            // সাজেশনে ট্যাপ করলে সরাসরি ইনপুটে বসবে এবং বাফার খালি হবে
             textDocumentProxy.insertText(text)
             currentBuffer = ""
-            suggestionStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+            clearSuggestions()
         }
     }
 }
 
+// MARK: - Toolbar Delegate
 extension KeyboardViewController: KeyboardToolbarDelegate {
     func toolbarDidTapEmoji() { /* ফেজ ৩ */ }
     func toolbarDidTapGIF() { /* ফেজ ৩ */ }
@@ -227,7 +243,6 @@ extension KeyboardViewController: KeyboardToolbarDelegate {
     func toolbarDidTapSettings() { /* ফেজ ৫ */ }
     
     func toolbarDidTapVoice() {
-        // ভয়েস টাইপিংয়ের জন্য হোস্ট অ্যাপ ওপেন করা
         if let url = URL(string: "sweetkey://voice") {
             extensionContext?.open(url, completionHandler: nil)
         }
