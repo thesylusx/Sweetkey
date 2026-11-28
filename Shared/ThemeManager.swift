@@ -5,8 +5,18 @@ final class ThemeManager {
     static let shared = ThemeManager()
     private let suiteName = "group.com.sweet.customkeyboard"
     
+    var currentThemeID: String {
+        get { UserDefaults(suiteName: suiteName)?.string(forKey: "selectedTheme") ?? "dark" }
+        set { UserDefaults(suiteName: suiteName)?.set(newValue, forKey: "selectedTheme") }
+    }
+    
     var currentTheme: KeyboardTheme {
-        return .defaultDark // এখানে লজিক দিয়ে থিম পরিবর্তন করা যাবে
+        switch currentThemeID {
+        case "light": return .light
+        case "neon": return .neon
+        case "amoled": return .amoled
+        default: return .defaultDark
+        }
     }
     
     var hapticsEnabled: Bool {
@@ -15,7 +25,7 @@ final class ThemeManager {
     }
     
     var soundEnabled: Bool {
-        get { UserDefaults(suiteName: suiteName)?.bool(forKey: "sound") ?? false }
+        get { UserDefaults(suiteName: suiteName)?.bool(forKey: "sound") ?? true }
         set { UserDefaults(suiteName: suiteName)?.set(newValue, forKey: "sound") }
     }
 }
