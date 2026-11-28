@@ -21,15 +21,25 @@ struct KeyboardTheme {
         accentColor: .systemBlue
     )
     
-    static let amoled = KeyboardTheme(
-        background: .black,
-        keyBackground: UIColor(red: 0.1, green: 0.1, blue: 0.1, alpha: 1),
-        keyText: .white,
-        specialKeyBackground: UIColor(red: 0.2, green: 0.2, blue: 0.2, alpha: 1),
-        specialKeyText: .white,
-        toolbarBackground: .black,
-        toolbarText: .lightGray,
-        accentColor: .systemTeal
+    static let light = KeyboardTheme(
+        background: UIColor(red: 0.95, green: 0.95, blue: 0.97, alpha: 1),
+        keyBackground: .white,
+        keyText: .black,
+        specialKeyBackground: UIColor(red: 0.82, green: 0.82, blue: 0.84, alpha: 1),
+        specialKeyText: .black,
+        toolbarBackground: UIColor(red: 0.90, green: 0.90, blue: 0.92, alpha: 1),
+        toolbarText: .darkGray,
+        accentColor: .systemBlue
     )
-    // আপনি চাইলে এখানে আরও থিম যোগ করতে পারেন
+
+    static let neon = KeyboardTheme(
+        background: UIColor(red: 0.06, green: 0.06, blue: 0.14, alpha: 1),
+        keyBackground: UIColor(red: 0.12, green: 0.10, blue: 0.30, alpha: 1),
+        keyText: UIColor(red: 0.00, green: 0.90, blue: 1.00, alpha: 1),
+        specialKeyBackground: UIColor(red: 0.35, green: 0.00, blue: 0.55, alpha: 1),
+        specialKeyText: UIColor(red: 1.00, green: 0.30, blue: 1.00, alpha: 1),
+        toolbarBackground: UIColor(red: 0.10, green: 0.10, blue: 0.20, alpha: 1),
+        toolbarText: UIColor(red: 0.00, green: 0.90, blue: 1.00, alpha: 1),
+        accentColor: UIColor(red: 1.00, green: 0.30, blue: 1.00, alpha: 1)
+    )
 }
