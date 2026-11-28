@@ -329,6 +329,7 @@ final class KeyboardViewController: UIInputViewController {
         let raw = currentBuffer
         let converted = phoneticEngine.convert(raw, language: isBanglaMode ? .bangla : .english)
         var suggestions: [String] = [raw, converted]
+        if isBanglaMode { suggestions.append(contentsOf: phoneticEngine.dictionarySuggestions(for: raw)) }
         suggestions.append(contentsOf: learnedWords.suggestions(for: raw, language: isBanglaMode ? .bangla : .english))
         suggestions = Array(NSOrderedSet(array: suggestions)) as? [String] ?? suggestions
         suggestionBar.update(suggestions: Array(suggestions.prefix(4)))
