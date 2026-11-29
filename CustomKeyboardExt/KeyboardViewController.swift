@@ -1,307 +1,1000 @@
 import UIKit
 
 final class KeyboardViewController: UIInputViewController {
+
+    // MARK: - Services
+
     private let engine = BanglaPhoneticEngine()
+    private let learnedWords = LearnedWordsManager()
     private let aiService = AIService()
     private let clipboard = ClipboardManager()
-    
+
+    // MARK: - Types
+
+    private enum Page { case letters, numbers, symbols, dialPad }
+    private enum ShiftState { case off, once, caps }
+    private enum Panel { case keys, emoji, gif, sticker }
+
+    private struct KeySpec {
+        var id: String
+        var title: String? = nil
+        var symbol: String? = nil
+        var weight: CGFloat = 1
+        var kind: KeyButton.Kind = .letter
+        var isSpacer = false
+    }
+
+    // MARK: - Config
+
+    private let pinPrefix = "📌 "
+    private let toolbarHeight: CGFloat = 36
+    private let suggestionHeight: CGFloat = 38
+    private let clipboardHeight: CGFloat = 40
+    private let bottomInset: CGFloat = 4
+
+    /// কী চেপে ধরলে যে অক্ষর বসবে (সব অক্ষরের জন্য একই তালিকা)
+    private static let commonAlternates: [String: String] = [
+        "a": "@", "s": "#", "d": "৳", "f": "&", "g": "*", "h": "-", "j": "+", "k": "(", "l": ")",
+        "z": "%", "x": "\"", "c": "'", "v": ":", "b": ";", "n": "!", "m": "?"
+    ]
+    /// নাম্বার রো বন্ধ থাকলে উপরের সারির কীগুলো সংখ্যা দেয়
+    private static let topRowDigitAlternates: [String: String] = [
+        "q": "1", "w": "2", "e": "3", "r": "4", "t": "5", "y": "6", "u": "7", "i": "8", "o": "9", "p": "0"
+    ]
+    /// নাম্বার রো চালু থাকলে উপরের সারির কীগুলো চিহ্ন দেয়
+    private static let topRowSymbolAlternates: [String: String] = [
+        "q": "[", "w": "]", "e": "{", "r": "}", "t": "<", "y": ">", "u": "^", "i": "~", "o": "|", "p": "\\"
+    ]
+
+    // MARK: - State
+
+    private var settings = KeyboardSettings.snapshot()
+    private var theme: KeyboardTheme = ThemeManager.shared.currentTheme
+    private var page: Page = .letters
+    private var shiftState: ShiftState = .off
+    private var panel: Panel = .keys
     private var isBanglaMode = true
-    private var isNumberMode = false
     private var currentBuffer = ""
-    private var theme: KeyboardTheme = .defaultDark
-    
+    private var context: KeyboardContextType = .standard
+    private var isDecimalPad = false
+    private var contextSignature = ""
+    private var hasSetupContext = false
+    private var renderedRowCount = 4
+    private var lastShiftTap = Date.distantPast
+    private var lastSpaceTap = Date.distantPast
+    private var nonInsertable = Set<String>()
+    private var aiOutputs = Set<String>()
+    private var deleteHoldTimer: Timer?
+    private var deleteRepeatTimer: Timer?
+    private var spaceAccumulator: CGFloat = 0
+    private var allKeys: [KeyButton] = []
+    private weak var shiftKey: KeyButton?
+    private weak var spaceKey: KeyButton?
+    private var heightConstraint: NSLayoutConstraint?
+    private weak var toastLabel: UILabel?
+
+    // MARK: - Views
+
     private let toolbar = KeyboardToolbar()
-    private let suggestionBar = UIScrollView()
-    private let suggestionStack = UIStackView()
+    private let suggestionBar = SuggestionBar()
+    private let clipboardBar = ClipboardHistoryBar()
+    private let topStack = UIStackView()
     private let keyStack = UIStackView()
-    
     private let emojiPanel = EmojiPanel()
     private let gifPanel = GIFPanel()
     private let stickerPanel = StickerPanel()
-    private let clipboardBar = ClipboardHistoryBar()
+
+    // MARK: - Lifecycle
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        learnedWords.load()
         setupUI()
-    }
-    
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        // অ্যাপ থেকে থিম লোড করা
-        theme = ThemeManager.shared.currentTheme
         applyTheme()
-        checkPendingVoiceText()
     }
 
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        KeyboardSettings.touchHeartbeat()
+        learnedWords.load()
+        reloadSettings()
+        syncContext()
+        updateHeight()
+        checkPendingVoiceText()
+        refreshSuggestions()
+        updateAutoShift()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        commitBuffer()
+        stopDeleteRepeat()
+        hideAllCallouts()
+    }
+
+    override func textDidChange(_ textInput: UITextInput?) {
+        super.textDidChange(textInput)
+        syncContext()
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        updateHeight()
+    }
+
+    // MARK: - UI Setup
+
     private func setupUI() {
-        view.backgroundColor = theme.background
-        
-        // টুলবার
         toolbar.delegate = self
-        toolbar.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(toolbar)
-        
-        // সাজেশন বার
-        suggestionBar.showsHorizontalScrollIndicator = false
-        suggestionBar.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(suggestionBar)
-        
-        suggestionStack.axis = .horizontal
-        suggestionStack.spacing = 8
-        suggestionStack.translatesAutoresizingMaskIntoConstraints = false
-        suggestionBar.addSubview(suggestionStack)
-        
-        // ক্লিপবোর্ড বার (লুকানো থাকবে)
+        suggestionBar.delegate = self
         clipboardBar.delegate = self
-        clipboardBar.isHidden = true
-        clipboardBar.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(clipboardBar)
-        
-        // মেইন কী-বোর্ড
-        keyStack.axis = .vertical
-        keyStack.spacing = 6
-        keyStack.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(keyStack)
-        
-        // প্যানেলগুলো
         emojiPanel.delegate = self
         gifPanel.delegate = self
         stickerPanel.delegate = self
-        
-        emojiPanel.translatesAutoresizingMaskIntoConstraints = false
-        gifPanel.translatesAutoresizingMaskIntoConstraints = false
-        stickerPanel.translatesAutoresizingMaskIntoConstraints = false
-        
-        view.addSubview(emojiPanel)
-        view.addSubview(gifPanel)
-        view.addSubview(stickerPanel)
-        
-        emojiPanel.isHidden = true
-        gifPanel.isHidden = true
-        stickerPanel.isHidden = true
-        
-        // কনস্ট্রেইন্ট সেটআপ
+        toolbar.setEmojiButtonHidden(settings.hideEmojiButton)
+
+        clipboardBar.isHidden = true
+        let panels: [UIView] = [emojiPanel, gifPanel, stickerPanel]
+
+        topStack.axis = .vertical
+        topStack.spacing = 0
+        topStack.translatesAutoresizingMaskIntoConstraints = false
+        topStack.addArrangedSubview(toolbar)
+        topStack.addArrangedSubview(clipboardBar)
+        topStack.addArrangedSubview(suggestionBar)
+        view.addSubview(topStack)
+
+        keyStack.axis = .vertical
+        keyStack.spacing = 0
+        keyStack.distribution = .fillEqually
+        keyStack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(keyStack)
+
+        for item in panels {
+            item.isHidden = true
+            item.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(item)
+        }
+
+        let height = view.heightAnchor.constraint(equalToConstant: 300)
+        height.priority = UILayoutPriority(999)
+        height.isActive = true
+        heightConstraint = height
+
         NSLayoutConstraint.activate([
-            toolbar.topAnchor.constraint(equalTo: view.topAnchor),
-            toolbar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            toolbar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            toolbar.heightAnchor.constraint(equalToConstant: 40),
-            
-            suggestionBar.topAnchor.constraint(equalTo: toolbar.bottomAnchor),
-            suggestionBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            suggestionBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            suggestionBar.heightAnchor.constraint(equalToConstant: 40),
-            
-            suggestionStack.leadingAnchor.constraint(equalTo: suggestionBar.leadingAnchor, constant: 8),
-            suggestionStack.trailingAnchor.constraint(equalTo: suggestionBar.trailingAnchor, constant: -8),
-            suggestionStack.topAnchor.constraint(equalTo: suggestionBar.topAnchor),
-            suggestionStack.bottomAnchor.constraint(equalTo: suggestionBar.bottomAnchor),
-            suggestionStack.heightAnchor.constraint(equalTo: suggestionBar.heightAnchor),
-            
-            clipboardBar.topAnchor.constraint(equalTo: suggestionBar.bottomAnchor),
-            clipboardBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            clipboardBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            clipboardBar.heightAnchor.constraint(equalToConstant: 40),
-            
-            keyStack.topAnchor.constraint(equalTo: clipboardBar.bottomAnchor, constant: 6),
-            keyStack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 4),
-            keyStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -4),
-            keyStack.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -6)
+            topStack.topAnchor.constraint(equalTo: view.topAnchor),
+            topStack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            topStack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+
+            toolbar.heightAnchor.constraint(equalToConstant: toolbarHeight),
+            clipboardBar.heightAnchor.constraint(equalToConstant: clipboardHeight),
+            suggestionBar.heightAnchor.constraint(equalToConstant: suggestionHeight),
+
+            keyStack.topAnchor.constraint(equalTo: topStack.bottomAnchor),
+            keyStack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 3),
+            keyStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -3),
+            keyStack.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -bottomInset)
         ])
-        
-        for panel in [emojiPanel, gifPanel, stickerPanel] {
+
+        for item in panels {
             NSLayoutConstraint.activate([
-                panel.topAnchor.constraint(equalTo: clipboardBar.bottomAnchor, constant: 6),
-                panel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 4),
-                panel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -4),
-                panel.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -6)
+                item.topAnchor.constraint(equalTo: topStack.bottomAnchor, constant: 2),
+                item.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 4),
+                item.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -4),
+                item.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -bottomInset)
             ])
         }
-        
-        buildKeys()
-        applyTheme()
     }
-    
+
     private func applyTheme() {
         view.backgroundColor = theme.background
         toolbar.applyTheme(theme)
-        suggestionBar.backgroundColor = theme.toolbarBackground
+        suggestionBar.applyTheme(theme)
         clipboardBar.applyTheme(theme)
         emojiPanel.applyTheme(theme)
         gifPanel.applyTheme(theme)
         stickerPanel.applyTheme(theme)
-        buildKeys() // বাটন রিফ্রেশ করা নতুন থিমের জন্য
+        rebuildKeys()
     }
 
-    private func buildKeys() {
-        keyStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        
-        let rows = [
-            ["q","w","e","r","t","y","u","i","o","p"],
-            ["a","s","d","f","g","h","j","k","l"],
-            ["⇧","z","x","c","v","b","n","m","⌫"],
-            ["123","🌐","space","return"]
+    /// অ্যাপ থেকে বদলানো সেটিংস (App Group) পড়ে প্রয়োগ করে
+    private func reloadSettings() {
+        let newSettings = KeyboardSettings.snapshot()
+        let newTheme = ThemeManager.shared.currentTheme
+        let layoutChanged = newSettings.showNumberRow != settings.showNumberRow
+            || newSettings.hideEmojiButton != settings.hideEmojiButton
+            || newSettings.hidePopupKeys != settings.hidePopupKeys
+        let themeChanged = newTheme.id != theme.id
+
+        settings = newSettings
+        theme = newTheme
+        toolbar.setEmojiButtonHidden(settings.hideEmojiButton)
+
+        if themeChanged {
+            applyTheme()
+        } else if layoutChanged {
+            rebuildKeys()
+        }
+        updateHeight()
+    }
+
+    /// টেক্সট ফিল্ডের ধরণ (ইমেইল/URL/নাম্বার) অনুযায়ী লেআউট ও ভাষা সেট করে
+    private func syncContext() {
+        let proxy = textDocumentProxy
+        let newContext = KeyboardContextDetector.detect(from: proxy)
+        let returnRaw = proxy.returnKeyType?.rawValue ?? -1
+        let typeRaw = proxy.keyboardType?.rawValue ?? -1
+        let signature = "\(newContext)-\(returnRaw)-\(typeRaw)"
+        guard signature != contextSignature else { return }
+        contextSignature = signature
+        isDecimalPad = (proxy.keyboardType == .decimalPad)
+
+        if !hasSetupContext || newContext != context {
+            hasSetupContext = true
+            context = newContext
+            currentBuffer = ""
+            switch newContext {
+            case .numberOnly, .phoneNumber:
+                page = .dialPad
+            case .email, .url:
+                isBanglaMode = false
+                page = .letters
+            default:
+                if page == .dialPad { page = .letters }
+            }
+            refreshSuggestions()
+        }
+        rebuildKeys()
+    }
+
+    // MARK: - Height
+
+    private var baseRowHeight: CGFloat {
+        return traitCollection.verticalSizeClass == .compact ? 38 : 50
+    }
+
+    private var rowHeight: CGFloat {
+        return baseRowHeight * CGFloat(settings.heightScale)
+    }
+
+    private func updateHeight() {
+        let top = toolbarHeight + suggestionHeight + (clipboardBar.isHidden ? 0 : clipboardHeight)
+        var total = top + rowHeight * CGFloat(renderedRowCount) + bottomInset
+        if panel != .keys { total = max(total, 310) }
+        heightConstraint?.constant = total
+    }
+
+    // MARK: - Key rows
+
+    private func rows(for page: Page) -> [[KeySpec]] {
+        switch page {
+        case .letters: return letterRows()
+        case .numbers: return numberRows(symbols: false)
+        case .symbols: return numberRows(symbols: true)
+        case .dialPad: return dialPadRows()
+        }
+    }
+
+    private func returnKeyTitle() -> String? {
+        switch textDocumentProxy.returnKeyType ?? UIReturnKeyType.default {
+        case .go: return "go"
+        case .search, .google, .yahoo: return "search"
+        case .send: return "send"
+        case .done: return "done"
+        case .next: return "next"
+        case .join: return "join"
+        case .route: return "route"
+        default: return nil
+        }
+    }
+
+    private func returnSpec(weight: CGFloat) -> KeySpec {
+        let title = returnKeyTitle()
+        return KeySpec(id: "return", title: title, symbol: title == nil ? "return" : nil, weight: weight, kind: .action)
+    }
+
+    private func letterRows() -> [[KeySpec]] {
+        var result: [[KeySpec]] = []
+
+        if settings.showNumberRow {
+            result.append("1234567890".map { KeySpec(id: String($0), kind: .symbol) })
+        }
+
+        let row1 = "qwertyuiop".map { KeySpec(id: String($0)) }
+
+        var row2: [KeySpec] = [KeySpec(id: "", weight: 0.5, isSpacer: true)]
+        row2 += "asdfghjkl".map { KeySpec(id: String($0)) }
+        row2.append(KeySpec(id: "", weight: 0.5, isSpacer: true))
+
+        var row3: [KeySpec] = [KeySpec(id: "shift", symbol: "shift", weight: 1.5, kind: .function)]
+        row3 += "zxcvbnm".map { KeySpec(id: String($0)) }
+        row3.append(KeySpec(id: "delete", symbol: "delete.left", weight: 1.5, kind: .function))
+
+        result.append(row1)
+        result.append(row2)
+        result.append(row3)
+        result.append(letterBottomRow())
+        return result
+    }
+
+    private func letterBottomRow() -> [KeySpec] {
+        let langTitle = isBanglaMode ? "বাং" : "EN"
+        let punctuation = isBanglaMode ? "।" : "."
+
+        if context == .email || context == .url {
+            let special = (context == .email) ? "@" : "/"
+            return [
+                KeySpec(id: "123", title: "123", weight: 1.3, kind: .function),
+                KeySpec(id: "lang", title: langTitle, weight: 1.0, kind: .function),
+                KeySpec(id: special, weight: 1.0, kind: .symbol),
+                KeySpec(id: "space", weight: 3.0, kind: .space),
+                KeySpec(id: ".", weight: 1.0, kind: .symbol),
+                KeySpec(id: ".com", weight: 1.3, kind: .symbol),
+                returnSpec(weight: 1.4)
+            ]
+        }
+
+        var row: [KeySpec] = [
+            KeySpec(id: "123", title: "123", weight: 1.3, kind: .function),
+            KeySpec(id: "lang", title: langTitle, weight: 1.0, kind: .function)
         ]
-        
-        for row in rows {
-            let rowStack = UIStackView()
-            rowStack.axis = .horizontal
-            rowStack.spacing = 5
-            rowStack.distribution = .fillProportionally
-            for key in row {
-                rowStack.addArrangedSubview(makeKeyButton(title: key))
-            }
-            keyStack.addArrangedSubview(rowStack)
+        if !settings.hideEmojiButton {
+            row.append(KeySpec(id: "emoji", symbol: "face.smiling", weight: 1.0, kind: .function))
         }
+        row.append(KeySpec(id: "space", weight: settings.hideEmojiButton ? 4.6 : 3.6, kind: .space))
+        row.append(KeySpec(id: punctuation, weight: 1.0, kind: .symbol))
+        row.append(returnSpec(weight: 2.1))
+        return row
     }
 
-    private func makeKeyButton(title: String) -> UIButton {
-        let button = UIButton(type: .system)
-        button.setTitle(title, for: .normal)
-        button.titleLabel?.font = .systemFont(ofSize: 20, weight: .regular)
-        button.setTitleColor(theme.keyText, for: .normal)
-        button.backgroundColor = theme.keyBackground
-        button.layer.cornerRadius = 6
-        button.layer.masksToBounds = true
-        
-        let specialKeys = ["⌫", "⇧", "return", "123", "ABC", "space", "🌐"]
-        if specialKeys.contains(title) {
-            button.backgroundColor = theme.specialKeyBackground
-            button.setTitleColor(theme.specialKeyText, for: .normal)
+    private func numberRows(symbols: Bool) -> [[KeySpec]] {
+        let first: [String]
+        let second: [String]
+        if symbols {
+            first = ["[", "]", "{", "}", "#", "%", "^", "*", "+", "="]
+            second = ["_", "\\", "|", "~", "<", ">", "€", "£", "¥", "•"]
+        } else {
+            first = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]
+            second = ["-", "/", ":", ";", "(", ")", "৳", "&", "@", "\""]
         }
-        
-        if title == "space" {
+
+        let marks: [String] = [".", ",", "?", "!", isBanglaMode ? "।" : "'"]
+        let toggleID = symbols ? "123" : "#+="
+
+        var third: [KeySpec] = [KeySpec(id: toggleID, title: toggleID, weight: 1.4, kind: .function)]
+        for mark in marks {
+            third.append(KeySpec(id: mark, weight: 1.4, kind: .symbol))
+        }
+        third.append(KeySpec(id: "delete", symbol: "delete.left", weight: 1.6, kind: .function))
+
+        var bottom: [KeySpec] = [KeySpec(id: "ABC", title: "ABC", weight: 1.5, kind: .function)]
+        if !settings.hideEmojiButton {
+            bottom.append(KeySpec(id: "emoji", symbol: "face.smiling", weight: 1.0, kind: .function))
+        }
+        bottom.append(KeySpec(id: "space", weight: settings.hideEmojiButton ? 5.8 : 4.8, kind: .space))
+        bottom.append(returnSpec(weight: 2.7))
+
+        let firstRow = first.map { KeySpec(id: $0, kind: .symbol) }
+        let secondRow = second.map { KeySpec(id: $0, kind: .symbol) }
+        return [firstRow, secondRow, third, bottom]
+    }
+
+    private func dialPadRows() -> [[KeySpec]] {
+        let digits: [[String]] = [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"]]
+        var result: [[KeySpec]] = digits.map { row in row.map { KeySpec(id: $0, kind: .symbol) } }
+        let leading: KeySpec
+        if isDecimalPad {
+            leading = KeySpec(id: ".", kind: .symbol)
+        } else {
+            leading = KeySpec(id: "ABC", title: "ABC", kind: .function)
+        }
+        result.append([
+            leading,
+            KeySpec(id: "0", kind: .symbol),
+            KeySpec(id: "delete", symbol: "delete.left", kind: .function)
+        ])
+        return result
+    }
+
+    private func alternate(for id: String) -> String? {
+        if let common = KeyboardViewController.commonAlternates[id] { return common }
+        if settings.showNumberRow {
+            return KeyboardViewController.topRowSymbolAlternates[id]
+        }
+        return KeyboardViewController.topRowDigitAlternates[id]
+    }
+
+    // MARK: - Build keys
+
+    private func rebuildKeys() {
+        hideAllCallouts()
+        stopDeleteRepeat()
+        keyStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        allKeys.removeAll()
+        shiftKey = nil
+        spaceKey = nil
+
+        let specs = rows(for: page)
+        renderedRowCount = specs.count
+
+        for rowSpecs in specs {
+            let row = UIStackView()
+            row.axis = .horizontal
+            row.spacing = 0
+            row.distribution = .fill
+            row.alignment = .fill
+
+            let total = rowSpecs.reduce(CGFloat(0)) { $0 + $1.weight }
+            for spec in rowSpecs {
+                let item: UIView = spec.isSpacer ? UIView() : makeKey(spec)
+                row.addArrangedSubview(item)
+                let widthConstraint = item.widthAnchor.constraint(equalTo: row.widthAnchor, multiplier: spec.weight / total)
+                widthConstraint.priority = UILayoutPriority(999)
+                widthConstraint.isActive = true
+            }
+            keyStack.addArrangedSubview(row)
+        }
+
+        updateShiftUI()
+        updateSpaceLabel()
+        updateHeight()
+    }
+
+    private func makeKey(_ spec: KeySpec) -> KeyButton {
+        let key = KeyButton(id: spec.id, kind: spec.kind)
+        key.applyTheme(theme)
+
+        if let symbol = spec.symbol {
+            key.setSymbol(symbol)
+        } else {
+            switch spec.kind {
+            case .letter:
+                key.setKeyTitle(displayLetter(spec.id))
+            default:
+                key.setKeyTitle(spec.title ?? spec.id)
+            }
+        }
+
+        key.emphasized = (spec.id == "return" && spec.title != nil)
+
+        if spec.kind == .letter && page == .letters {
+            if let alt = alternate(for: spec.id) {
+                key.alternate = alt
+                if !settings.hidePopupKeys { key.setHint(alt) }
+            }
+        }
+
+        key.addTarget(self, action: #selector(keyTouchDown(_:)), for: .touchDown)
+        key.addTarget(self, action: #selector(keyTouchEnd(_:)), for: [.touchUpInside, .touchUpOutside, .touchCancel])
+        key.addTarget(self, action: #selector(keyTapped(_:)), for: .touchUpInside)
+
+        allKeys.append(key)
+
+        if spec.id == "shift" {
+            shiftKey = key
+        } else if spec.id == "space" {
+            spaceKey = key
             let pan = UIPanGestureRecognizer(target: self, action: #selector(handleSpacePan(_:)))
-            button.addGestureRecognizer(pan)
+            key.addGestureRecognizer(pan)
         }
-        
-        button.addTarget(self, action: #selector(keyTouchDown(_:)), for: .touchDown)
-        button.addTarget(self, action: #selector(keyTouchUp(_:)), for: [.touchUpInside, .touchUpOutside, .touchCancel])
-        button.addTarget(self, action: #selector(keyTapped(_:)), for: .touchUpInside)
-        
-        return button
+        return key
     }
 
-    @objc private func keyTouchDown(_ sender: UIButton) {
-        HapticManager.shared.keyTap()
-        UIView.animate(withDuration: 0.08, delay: 0, options: .curveEaseOut) {
-            sender.transform = CGAffineTransform(scaleX: 1.3, y: 1.3)
-            sender.layer.zPosition = 1
-            sender.alpha = 0.8
+    private func displayLetter(_ id: String) -> String {
+        return shiftState == .off ? id : id.uppercased()
+    }
+
+    // MARK: - Callout (key preview)
+
+    private func showCallout(for key: KeyButton, text: String?) {
+        guard settings.showKeyPreview, !settings.hidePopupKeys else { return }
+        guard let text = text, !text.isEmpty else { return }
+        let callout = key.callout ?? KeyCalloutView()
+        key.callout = callout
+        callout.configure(text: text, theme: theme)
+        let faceRect = key.convert(key.face.frame, to: view)
+        callout.present(above: faceRect, in: view)
+    }
+
+    private func hideAllCallouts() {
+        for key in allKeys {
+            key.longPressTimer?.invalidate()
+            key.longPressTimer = nil
+            key.callout?.removeFromSuperview()
         }
     }
 
-    @objc private func keyTouchUp(_ sender: UIButton) {
-        UIView.animate(withDuration: 0.1, delay: 0, options: .curveEaseOut) {
-            sender.transform = .identity
-            sender.layer.zPosition = 0
-            sender.alpha = 1.0
+    // MARK: - Key touch handling
+
+    @objc private func keyTouchDown(_ sender: KeyButton) {
+        sender.longPressFired = false
+
+        switch sender.kind {
+        case .letter, .symbol, .space:
+            HapticManager.shared.keyTap()
+        case .function, .action:
+            HapticManager.shared.specialTap()
+        }
+
+        if sender.kind == .letter || sender.kind == .symbol {
+            showCallout(for: sender, text: sender.displayText)
+        }
+
+        if sender.keyID == "delete" {
+            deleteDown()
+        } else if sender.alternate != nil {
+            startLongPress(for: sender)
         }
     }
 
-    @objc private func keyTapped(_ sender: UIButton) {
-        guard let key = sender.titleLabel?.text else { return }
-        
-        switch key {
-        case "⌫":
-            if !currentBuffer.isEmpty {
-                currentBuffer.removeLast()
-                updateSuggestions()
-            } else {
-                textDocumentProxy.deleteBackward()
+    @objc private func keyTouchEnd(_ sender: KeyButton) {
+        sender.longPressTimer?.invalidate()
+        sender.longPressTimer = nil
+        sender.callout?.removeFromSuperview()
+        if sender.keyID == "delete" { stopDeleteRepeat() }
+    }
+
+    @objc private func keyTapped(_ sender: KeyButton) {
+        if sender.longPressFired {
+            sender.longPressFired = false
+            return
+        }
+
+        switch sender.keyID {
+        case "shift": handleShiftTap()
+        case "delete": break
+        case "123": switchPage(.numbers)
+        case "#+=": switchPage(.symbols)
+        case "ABC": switchPage(.letters)
+        case "emoji": showPanel(.emoji)
+        case "lang": toggleLanguage()
+        case "return": handleReturn()
+        case "space": handleSpace()
+        default:
+            switch sender.kind {
+            case .letter: handleLetter(sender.keyID)
+            case .symbol: handleSymbol(sender.keyID)
+            default: break
             }
-        case "space":
+        }
+    }
+
+    // MARK: - Long press (কী লং-প্রেস ডিলে সেটিং অনুযায়ী)
+
+    private func startLongPress(for key: KeyButton) {
+        key.longPressTimer?.invalidate()
+        key.longPressTimer = Timer.scheduledTimer(withTimeInterval: settings.longPressDelay, repeats: false) { [weak self, weak key] _ in
+            guard let self = self, let key = key, let alt = key.alternate else { return }
+            key.longPressFired = true
+            self.showCallout(for: key, text: alt)
+            HapticManager.shared.specialTap()
+            self.insertAlternate(alt)
+        }
+    }
+
+    private func insertAlternate(_ text: String) {
+        if isBanglaMode { commitBuffer() } else { finishEnglishWord() }
+        textDocumentProxy.insertText(text)
+        afterTextChange()
+    }
+
+    // MARK: - Typing
+
+    private func handleLetter(_ id: String) {
+        let typed = (shiftState == .off) ? id : id.uppercased()
+        if shiftState == .once {
+            shiftState = .off
+            updateShiftUI()
+        }
+
+        if isBanglaMode {
+            // Avro: বাংলা মোডে অক্ষর বাফারে জমা হয়, স্পেস/সাজেশনে কনভার্ট হয়ে বসে
+            currentBuffer += typed
+            refreshSuggestions()
+        } else {
+            textDocumentProxy.insertText(typed)
+            afterTextChange()
+        }
+    }
+
+    private func handleSymbol(_ id: String) {
+        if isBanglaMode { commitBuffer() } else { finishEnglishWord() }
+        textDocumentProxy.insertText(id)
+        afterTextChange()
+    }
+
+    private func handleSpace() {
+        let now = Date()
+        if isBanglaMode && !currentBuffer.isEmpty {
             commitBuffer()
             textDocumentProxy.insertText(" ")
-        case "return":
-            commitBuffer()
-            textDocumentProxy.insertText("\n")
-        case "🌐":
-            isBanglaMode.toggle()
-            updateSuggestions()
-        case "123":
-            isNumberMode = true
-        case "ABC":
-            isNumberMode = false
-        default:
-            currentBuffer += key.lowercased()
-            updateSuggestions()
+        } else {
+            if !isBanglaMode { finishEnglishWord() }
+            if now.timeIntervalSince(lastSpaceTap) < 0.4 && shouldConvertDoubleSpace() {
+                textDocumentProxy.deleteBackward()
+                textDocumentProxy.insertText(isBanglaMode ? "।" : ".")
+                textDocumentProxy.insertText(" ")
+            } else {
+                textDocumentProxy.insertText(" ")
+            }
+        }
+        lastSpaceTap = now
+        afterTextChange()
+    }
+
+    private func shouldConvertDoubleSpace() -> Bool {
+        guard context == .standard else { return false }
+        let before = textDocumentProxy.documentContextBeforeInput ?? ""
+        let chars = Array(before)
+        guard chars.count >= 2, chars[chars.count - 1] == " " else { return false }
+        let previous = chars[chars.count - 2]
+        return !previous.isWhitespace && !previous.isPunctuation
+    }
+
+    private func handleReturn() {
+        if isBanglaMode { commitBuffer() } else { finishEnglishWord() }
+        textDocumentProxy.insertText("\n")
+        afterTextChange()
+    }
+
+    private func handleShiftTap() {
+        let now = Date()
+        let isDoubleTap = now.timeIntervalSince(lastShiftTap) < 0.35
+        lastShiftTap = now
+        switch shiftState {
+        case .off: shiftState = .once
+        case .once: shiftState = isDoubleTap ? .caps : .off
+        case .caps: shiftState = .off
+        }
+        updateShiftUI()
+    }
+
+    // MARK: - Delete (কুইক ব্যাকস্পেস সেটিং অনুযায়ী)
+
+    private func deleteDown() {
+        performDelete(wholeWord: false)
+        stopDeleteRepeat()
+        deleteHoldTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in
+            guard let self = self else { return }
+            let wordMode = self.settings.quickBackspace
+            let interval: TimeInterval = wordMode ? 0.22 : 0.07
+            self.deleteRepeatTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
+                self?.performDelete(wholeWord: wordMode)
+            }
         }
     }
+
+    private func stopDeleteRepeat() {
+        deleteHoldTimer?.invalidate()
+        deleteHoldTimer = nil
+        deleteRepeatTimer?.invalidate()
+        deleteRepeatTimer = nil
+    }
+
+    private func performDelete(wholeWord: Bool) {
+        if isBanglaMode && !currentBuffer.isEmpty {
+            if wholeWord {
+                currentBuffer = ""
+            } else {
+                currentBuffer.removeLast()
+            }
+            refreshSuggestions()
+            return
+        }
+        if wholeWord {
+            deleteWordBackward()
+        } else {
+            textDocumentProxy.deleteBackward()
+        }
+        afterTextChange()
+    }
+
+    /// শেষের ফাঁকাগুলো + শেষ শব্দটি মোছে
+    private func deleteWordBackward() {
+        let before = textDocumentProxy.documentContextBeforeInput ?? ""
+        guard !before.isEmpty else {
+            textDocumentProxy.deleteBackward()
+            return
+        }
+        var count = 0
+        var seenWord = false
+        for character in before.reversed() {
+            if character.isWhitespace {
+                if seenWord { break }
+                count += 1
+            } else {
+                seenWord = true
+                count += 1
+            }
+        }
+        for _ in 0..<max(count, 1) {
+            textDocumentProxy.deleteBackward()
+        }
+    }
+
+    // MARK: - Space trackpad
 
     @objc private func handleSpacePan(_ gesture: UIPanGestureRecognizer) {
-        let translation = gesture.translation(in: view)
-        let offset = Int(translation.x / 8)
-        guard offset != 0 else { return }
-        for _ in 0..<abs(offset) {
-            textDocumentProxy.adjustTextPosition(byCharacterOffset: offset > 0 ? 1 : -1)
+        switch gesture.state {
+        case .began:
+            commitBuffer()
+            spaceAccumulator = 0
+            setTrackpadMode(true)
+            HapticManager.shared.selectionTap()
+        case .changed:
+            let dx = gesture.translation(in: view).x
+            gesture.setTranslation(.zero, in: view)
+            spaceAccumulator += dx
+            let step: CGFloat = 9
+            while abs(spaceAccumulator) >= step {
+                let direction = spaceAccumulator > 0 ? 1 : -1
+                textDocumentProxy.adjustTextPosition(byCharacterOffset: direction)
+                spaceAccumulator -= CGFloat(direction) * step
+                HapticManager.shared.selectionTap()
+            }
+        case .ended, .cancelled, .failed:
+            setTrackpadMode(false)
+            afterTextChange()
+        default:
+            break
         }
-        gesture.setTranslation(.zero, in: view)
     }
 
-    private func commitBuffer() {
-        guard !currentBuffer.isEmpty else { return }
-        let converted = engine.convert(currentBuffer, language: isBanglaMode ? .bangla : .english)
-        textDocumentProxy.insertText(converted)
-        currentBuffer = ""
-        clearSuggestions()
+    private func setTrackpadMode(_ on: Bool) {
+        for key in allKeys where key.kind != .space {
+            key.setLabelsDimmed(on)
+        }
     }
 
-    private func updateSuggestions() {
-        clearSuggestions()
-        guard !currentBuffer.isEmpty else { return }
-        
+    // MARK: - Buffer / words
+
+    @discardableResult
+    private func commitBuffer() -> String? {
+        guard !currentBuffer.isEmpty else { return nil }
         let raw = currentBuffer
-        let converted = engine.convert(raw, language: isBanglaMode ? .bangla : .english)
-        
-        var suggestions = [raw, converted]
-        if raw == converted { suggestions.removeLast() }
-        
-        for text in suggestions {
-            let btn = UIButton(type: .system)
-            btn.setTitle(text, for: .normal)
-            btn.setTitleColor(theme.accentColor, for: .normal)
-            btn.titleLabel?.font = .systemFont(ofSize: 16, weight: .medium)
-            btn.backgroundColor = theme.keyBackground
-            btn.contentEdgeInsets = UIEdgeInsets(top: 4, left: 12, bottom: 4, right: 12)
-            btn.layer.cornerRadius = 6
-            btn.addTarget(self, action: #selector(suggestionTapped(_:)), for: .touchUpInside)
-            suggestionStack.addArrangedSubview(btn)
-        }
-    }
-    
-    private func clearSuggestions() {
-        suggestionStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        currentBuffer = ""
+        let converted = engine.convert(raw, language: .bangla)
+        textDocumentProxy.insertText(converted)
+        learnedWords.record(word: converted, language: .bangla)
+        suggestionBar.clear()
+        return converted
     }
 
-    @objc private func suggestionTapped(_ sender: UIButton) {
-        if let text = sender.titleLabel?.text {
-            textDocumentProxy.insertText(text)
-            currentBuffer = ""
-            clearSuggestions()
+    /// English মোডে কার্সারের ঠিক আগের অসম্পূর্ণ শব্দ (শুধু ASCII অক্ষর/')
+    private func currentEnglishPrefix() -> String {
+        let before = textDocumentProxy.documentContextBeforeInput ?? ""
+        var chars: [Character] = []
+        for character in before.reversed() {
+            if character.isASCII && (character.isLetter || character == "'") {
+                chars.append(character)
+            } else {
+                break
+            }
+        }
+        return String(chars.reversed())
+    }
+
+    private func finishEnglishWord() {
+        let prefix = currentEnglishPrefix()
+        if prefix.count > 1 {
+            learnedWords.record(word: prefix, language: .english)
         }
     }
-    
-    private func showPanel(_ panel: UIView) {
-        keyStack.isHidden = true
-        emojiPanel.isHidden = true
-        gifPanel.isHidden = true
-        stickerPanel.isHidden = true
-        clipboardBar.isHidden = true
-        panel.isHidden = false
+
+    private func insertSuggestedWord(_ word: String, replacing prefix: String, language: BanglaPhoneticEngine.Language) {
+        for _ in 0..<prefix.count {
+            textDocumentProxy.deleteBackward()
+        }
+        textDocumentProxy.insertText(word + " ")
+        learnedWords.record(word: word, language: language)
     }
-    
-    private func showKeyboard() {
-        keyStack.isHidden = false
-        emojiPanel.isHidden = true
-        gifPanel.isHidden = true
-        stickerPanel.isHidden = true
-        clipboardBar.isHidden = true
+
+    private func afterTextChange() {
+        DispatchQueue.main.async { [weak self] in
+            self?.updateAutoShift()
+            self?.refreshSuggestions()
+        }
     }
-    
+
+    // MARK: - Suggestions
+
+    private func refreshSuggestions() {
+        nonInsertable.removeAll()
+        aiOutputs.removeAll()
+
+        if isBanglaMode {
+            guard !currentBuffer.isEmpty else {
+                suggestionBar.clear()
+                return
+            }
+            let raw = currentBuffer
+            let converted = engine.convert(raw, language: .bangla)
+            var list: [String] = [converted]
+            list += engine.dictionarySuggestions(for: raw, limit: 3)
+            list += learnedWords.suggestions(for: converted, language: .bangla)
+            var shown = unique(list, limit: 4)
+            if !shown.contains(raw) { shown.append(raw) }
+            suggestionBar.update(suggestions: shown)
+        } else {
+            let prefix = currentEnglishPrefix()
+            guard !prefix.isEmpty else {
+                suggestionBar.clear()
+                return
+            }
+            var list: [String] = [prefix]
+            list += learnedWords.suggestions(for: prefix, language: .english)
+            suggestionBar.update(suggestions: unique(list, limit: 4))
+        }
+    }
+
+    private func unique(_ items: [String], limit: Int) -> [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+        for item in items where !item.isEmpty && !seen.contains(item) {
+            seen.insert(item)
+            result.append(item)
+            if result.count == limit { break }
+        }
+        return result
+    }
+
+    // MARK: - Shift / auto-capitalization
+
+    private func updateShiftUI() {
+        for key in allKeys where key.kind == .letter {
+            key.setKeyTitle(displayLetter(key.keyID))
+        }
+        guard let key = shiftKey else { return }
+        switch shiftState {
+        case .off:
+            key.setSymbol("shift")
+            key.isOn = false
+        case .once:
+            key.setSymbol("shift.fill")
+            key.isOn = true
+        case .caps:
+            key.setSymbol("capslock.fill")
+            key.isOn = true
+        }
+    }
+
+    private func updateSpaceLabel() {
+        spaceKey?.setKeyTitle(isBanglaMode ? "বাংলা (Avro)" : "English")
+    }
+
+    /// "অটো ক্যাপিটালাইজেশন" সেটিং বন্ধ থাকলে, অথবা বাংলা (Avro কেস-সম্বদ্ধ) মোডে এটা কাজ করে না
+    private func updateAutoShift() {
+        guard settings.autoCapitalization, page == .letters, !isBanglaMode, shiftState == .off else { return }
+
+        let proxy = textDocumentProxy
+        let before = proxy.documentContextBeforeInput ?? ""
+        var shouldShift = false
+
+        switch proxy.autocapitalizationType ?? UITextAutocapitalizationType.none {
+        case .allCharacters:
+            shouldShift = true
+        case .words:
+            shouldShift = before.isEmpty || (before.last?.isWhitespace ?? false)
+        case .sentences:
+            shouldShift = isSentenceStart(before)
+        case .none:
+            shouldShift = false
+        @unknown default:
+            shouldShift = false
+        }
+
+        if shouldShift {
+            shiftState = .once
+            updateShiftUI()
+        }
+    }
+
+    private func isSentenceStart(_ text: String) -> Bool {
+        if text.isEmpty { return true }
+        guard let last = text.last, last.isWhitespace else { return false }
+        if last == "\n" { return true }
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        guard let end = trimmed.last else { return true }
+        return end == "\n" || ".!?".contains(end)
+    }
+
+    // MARK: - Page / language / panels
+
+    private func switchPage(_ newPage: Page) {
+        commitBuffer()
+        page = newPage
+        rebuildKeys()
+        afterTextChange()
+    }
+
+    private func toggleLanguage() {
+        commitBuffer()
+        isBanglaMode.toggle()
+        if isBanglaMode { shiftState = .off }
+        rebuildKeys()
+        afterTextChange()
+    }
+
+    private func showPanel(_ newPanel: Panel) {
+        commitBuffer()
+        panel = newPanel
+        clipboardBar.isHidden = true
+
+        keyStack.isHidden = (newPanel != .keys)
+        emojiPanel.isHidden = (newPanel != .emoji)
+        gifPanel.isHidden = (newPanel != .gif)
+        stickerPanel.isHidden = (newPanel != .sticker)
+
+        switch newPanel {
+        case .gif:
+            gifPanel.panelWillShow()
+        case .sticker:
+            stickerPanel.reloadStickers()
+        default:
+            break
+        }
+        updateHeight()
+    }
+
+    private func togglePanel(_ target: Panel) {
+        showPanel(panel == target ? .keys : target)
+    }
+
+    // MARK: - Toast
+
+    private func showToast(_ message: String) {
+        toastLabel?.removeFromSuperview()
+
+        let label = UILabel()
+        label.text = "  \(message)  "
+        label.font = .systemFont(ofSize: 13, weight: .medium)
+        label.textColor = .white
+        label.backgroundColor = UIColor.black.withAlphaComponent(0.78)
+        label.layer.cornerRadius = 10
+        label.layer.masksToBounds = true
+        label.numberOfLines = 2
+        label.textAlignment = .center
+        label.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            label.topAnchor.constraint(equalTo: topStack.bottomAnchor, constant: 8),
+            label.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, constant: -24)
+        ])
+        toastLabel = label
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { [weak label] in
+            label?.removeFromSuperview()
+        }
+    }
+
+    // MARK: - Host app
+
+    /// কিবোর্ড এক্সটেনশন থেকে সরাসরি অ্যাপ খোলার সর্বোত্তম চেষ্টা (responder chain)।
+    /// iOS-এর বিভিন্ন ভার্সনে এটা কাজ নাও করতে পারে, তাই কলারে টোস্টে বলা হয়।
+    private func openHostApp(_ urlString: String) {
+        guard let url = URL(string: urlString) else { return }
+
+        typealias OpenFunction = @convention(c) (AnyObject, Selector, URL, [UIApplication.OpenExternalURLOptionsKey: Any], ((Bool) -> Void)?) -> Void
+        let selector = NSSelectorFromString("openURL:options:completionHandler:")
+
+        var responder: UIResponder? = self
+        while let current = responder {
+            if current is UIApplication, current.responds(to: selector) {
+                if let implementation = current.method(for: selector) {
+                    let function = unsafeBitCast(implementation, to: OpenFunction.self)
+                    function(current, selector, url, [:], nil)
+                    return
+                }
+            }
+            responder = current.next
+        }
+        extensionContext?.open(url, completionHandler: nil)
+    }
+
     private func checkPendingVoiceText() {
         guard let pending = SharedVoiceStore.peekPendingVoiceText(), !pending.isEmpty else { return }
-        
+
         let preview = pending.count > 140 ? String(pending.prefix(140)) + "…" : pending
         let alert = UIAlertController(
             title: "🎙️ Voice Input",
@@ -321,103 +1014,160 @@ final class KeyboardViewController: UIInputViewController {
 }
 
 // MARK: - Toolbar Delegate
+
 extension KeyboardViewController: KeyboardToolbarDelegate {
-    func toolbarDidTapEmoji() { showPanel(emojiPanel) }
-    func toolbarDidTapGIF() { showPanel(gifPanel) }
-    func toolbarDidTapSticker() { stickerPanel.reloadStickers(); showPanel(stickerPanel) }
-    
+
+    func toolbarDidTapEmoji() { togglePanel(.emoji) }
+    func toolbarDidTapGIF() { togglePanel(.gif) }
+    func toolbarDidTapSticker() { togglePanel(.sticker) }
+
     func toolbarDidTapClipboard() {
-        clipboard.refreshFromPasteboard()
-        clipboardBar.reload(with: clipboard.items)
-        
-        // টগল লজিক
-        let isCurrentlyHidden = clipboardBar.isHidden
-        showKeyboard() // প্রথমে সব লুকাই
-        if isCurrentlyHidden {
+        if panel != .keys { showPanel(.keys) }
+
+        if clipboardBar.isHidden {
+            clipboard.refreshFromPasteboard()
+            let pinned = KeyboardSettings.pinnedTexts.map { pinPrefix + $0 }
+            clipboardBar.reload(with: pinned + clipboard.items)
             clipboardBar.isHidden = false
+        } else {
+            clipboardBar.isHidden = true
         }
+        updateHeight()
     }
-    
+
     func toolbarDidTapAI() {
-        let text = currentBuffer.isEmpty ? (textDocumentProxy.documentContextBeforeInput ?? "") : currentBuffer
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        
-        showKeyboard()
-        clearSuggestions()
-        let loadingBtn = UIButton(type: .system)
-        loadingBtn.setTitle("✨ AI কাজ করছে...", for: .normal)
-        loadingBtn.setTitleColor(theme.accentColor, for: .normal)
-        suggestionStack.addArrangedSubview(loadingBtn)
-        
-        aiService.rewrite(text: text) { [weak self] result in
+        let source: String
+        if !currentBuffer.isEmpty {
+            source = currentBuffer
+        } else {
+            source = textDocumentProxy.documentContextBeforeInput ?? ""
+        }
+        guard !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+
+        if panel != .keys { showPanel(.keys) }
+        suggestionBar.showLoading()
+
+        aiService.rewrite(text: source) { [weak self] result in
             DispatchQueue.main.async {
-                guard let self else { return }
-                self.clearSuggestions()
+                guard let self = self else { return }
+                self.suggestionBar.hideLoading()
                 switch result {
                 case .success(let output):
-                    let btn = UIButton(type: .system)
-                    btn.setTitle(output, for: .normal)
-                    btn.setTitleColor(.white, for: .normal)
-                    btn.backgroundColor = self.theme.accentColor
-                    btn.contentEdgeInsets = UIEdgeInsets(top: 4, left: 12, bottom: 4, right: 12)
-                    btn.layer.cornerRadius = 6
-                    btn.addTarget(self, action: #selector(self.suggestionTapped(_:)), for: .touchUpInside)
-                    self.suggestionStack.addArrangedSubview(btn)
+                    self.aiOutputs = [output]
+                    self.suggestionBar.update(suggestions: [output])
                     HapticManager.shared.success()
                 case .failure(let error):
-                    let errBtn = UIButton(type: .system)
-                    errBtn.setTitle("AI: \(error.localizedDescription)", for: .normal)
-                    errBtn.setTitleColor(.red, for: .normal)
-                    errBtn.titleLabel?.font = .systemFont(ofSize: 12)
-                    self.suggestionStack.addArrangedSubview(errBtn)
+                    let message = "⚠️ AI: \(error.localizedDescription)"
+                    self.nonInsertable = [message]
+                    self.suggestionBar.update(suggestions: [message])
+                    HapticManager.shared.error()
                 }
             }
         }
     }
-    
-    func toolbarDidTapSettings() { /* সেটিংস লিংক */ }
-    
+
+    func toolbarDidTapSettings() {
+        openHostApp("sweetkey://settings")
+        showToast("Sweetkey অ্যাপ না খুললে নিজে খুলুন")
+    }
+
     func toolbarDidTapVoice() {
-        if let url = URL(string: "sweetkey://voice") {
-            extensionContext?.open(url, completionHandler: nil)
+        openHostApp("sweetkey://voice")
+        showToast("Sweetkey অ্যাপ না খুললে নিজে খুলে Voice Input চালু করুন")
+    }
+}
+
+// MARK: - Suggestion Bar Delegate
+
+extension KeyboardViewController: SuggestionBarDelegate {
+
+    func suggestionBarDidSelect(_ suggestion: String) {
+        if nonInsertable.contains(suggestion) {
+            nonInsertable.removeAll()
+            refreshSuggestions()
+            return
         }
+        HapticManager.shared.keyTap()
+
+        // AI-এর উত্তর: কিছু মোছা ছাড়া কার্সারে বসাবে
+        if aiOutputs.contains(suggestion) {
+            aiOutputs.removeAll()
+            currentBuffer = ""
+            textDocumentProxy.insertText(suggestion)
+            afterTextChange()
+            return
+        }
+
+        if isBanglaMode {
+            let raw = currentBuffer
+            currentBuffer = ""
+            let language: BanglaPhoneticEngine.Language = (!raw.isEmpty && suggestion == raw) ? .english : .bangla
+            insertSuggestedWord(suggestion, replacing: "", language: language)
+        } else {
+            insertSuggestedWord(suggestion, replacing: currentEnglishPrefix(), language: .english)
+        }
+        afterTextChange()
     }
 }
 
 // MARK: - Panel Delegates
+
 extension KeyboardViewController: EmojiPanelDelegate {
     func emojiPanelDidSelect(_ emoji: String) { textDocumentProxy.insertText(emoji) }
     func emojiPanelDidRequestBackspace() { textDocumentProxy.deleteBackward() }
-    func emojiPanelDidRequestSwitchToABC() { showKeyboard() }
+    func emojiPanelDidRequestSwitchToABC() { showPanel(.keys) }
     func emojiPanelDidRequestSpace() { textDocumentProxy.insertText(" ") }
 }
 
 extension KeyboardViewController: GIFPanelDelegate {
-    func gifPanelDidSelect(url: String) {
-        UIPasteboard.general.string = url
-        HapticManager.shared.success()
-        showKeyboard()
+
+    func gifPanelDidSelect(data: Data, url: String) {
+        UIPasteboard.general.setData(data, forPasteboardType: "com.compuserve.gif")
+        showPanel(.keys)
+        showToast("GIF কপি হয়েছে — টেক্সট বক্সে Paste করুন")
     }
-    func gifPanelDidRequestSwitchToABC() { showKeyboard() }
+
+    func gifPanelDidRequestSwitchToABC() { showPanel(.keys) }
+
+    func gifPanelRequestQueryText() -> String {
+        if isBanglaMode && !currentBuffer.isEmpty { return currentBuffer }
+        let before = textDocumentProxy.documentContextBeforeInput ?? ""
+        return String(before.suffix(40)).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    func gifPanelDidReport(_ message: String) { showToast(message) }
 }
 
 extension KeyboardViewController: StickerPanelDelegate {
+
     func stickerPanelDidSelect(image: UIImage) {
-        UIPasteboard.general.image = image
-        HapticManager.shared.success()
-        showKeyboard()
+        if let png = image.pngData() {
+            UIPasteboard.general.setData(png, forPasteboardType: "public.png")
+        } else {
+            UIPasteboard.general.image = image
+        }
+        showPanel(.keys)
+        showToast("স্টিকার কপি হয়েছে — টেক্সট বক্সে Paste করুন")
     }
-    func stickerPanelDidRequestSwitchToABC() { showKeyboard() }
+
+    func stickerPanelDidRequestSwitchToABC() { showPanel(.keys) }
 }
 
 extension KeyboardViewController: ClipboardHistoryBarDelegate {
+
     func clipboardBarDidSelect(_ text: String) {
-        textDocumentProxy.insertText(text)
-        showKeyboard()
+        let output = text.hasPrefix(pinPrefix) ? String(text.dropFirst(pinPrefix.count)) : text
+        if isBanglaMode { commitBuffer() }
+        textDocumentProxy.insertText(output)
+        clipboardBar.isHidden = true
+        updateHeight()
         HapticManager.shared.success()
+        afterTextChange()
     }
+
     func clipboardBarDidRequestClear() {
         clipboard.clear()
-        clipboardBar.reload(with: [])
+        let pinned = KeyboardSettings.pinnedTexts.map { pinPrefix + $0 }
+        clipboardBar.reload(with: pinned)
     }
 }

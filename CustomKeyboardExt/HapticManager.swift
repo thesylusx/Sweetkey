@@ -13,17 +13,21 @@ final class HapticManager {
         notify.prepare()
     }
 
+    /// সাধারণ কী ট্যাপ: হ্যাপটিক ও সাউন্ড দুটো সেটিং আলাদাভাবে মেনে চলে
     func keyTap() {
-        guard ThemeManager.shared.hapticsEnabled else { return }
-        impact.impactOccurred()
-        impact.prepare()
+        if ThemeManager.shared.hapticsEnabled {
+            impact.impactOccurred()
+            impact.prepare()
+        }
         playClickSound()
     }
 
+    /// স্পেশাল কী (shift, delete, return ইত্যাদি)
     func specialTap() {
-        guard ThemeManager.shared.hapticsEnabled else { return }
-        let medium = UIImpactFeedbackGenerator(style: .medium)
-        medium.impactOccurred()
+        if ThemeManager.shared.hapticsEnabled {
+            let medium = UIImpactFeedbackGenerator(style: .medium)
+            medium.impactOccurred()
+        }
         playClickSound()
     }
 
