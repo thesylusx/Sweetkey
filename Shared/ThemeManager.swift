@@ -1,31 +1,28 @@
 import Foundation
 import UIKit
 
+/// পুরোনো API (currentThemeID / currentTheme / hapticsEnabled / soundEnabled) অপরিবর্তিত রাখা হয়েছে,
+/// কিন্তু সব মান এখন KeyboardSettings (App Group) থেকে আসে।
 final class ThemeManager {
     static let shared = ThemeManager()
-    private let suiteName = "group.com.sweet.customkeyboard"
-    
+    private init() {}
+
     var currentThemeID: String {
-        get { UserDefaults(suiteName: suiteName)?.string(forKey: "selectedTheme") ?? "dark" }
-        set { UserDefaults(suiteName: suiteName)?.set(newValue, forKey: "selectedTheme") }
+        get { return KeyboardSettings.selectedThemeID }
+        set { KeyboardSettings.selectedThemeID = newValue }
     }
-    
+
     var currentTheme: KeyboardTheme {
-        switch currentThemeID {
-        case "light": return .light
-        case "neon": return .neon
-        case "amoled": return .amoled
-        default: return .defaultDark
-        }
+        return KeyboardTheme.theme(forID: currentThemeID)
     }
-    
+
     var hapticsEnabled: Bool {
-        get { UserDefaults(suiteName: suiteName)?.bool(forKey: "haptics") ?? true }
-        set { UserDefaults(suiteName: suiteName)?.set(newValue, forKey: "haptics") }
+        get { return KeyboardSettings.hapticsEnabled }
+        set { KeyboardSettings.hapticsEnabled = newValue }
     }
-    
+
     var soundEnabled: Bool {
-        get { UserDefaults(suiteName: suiteName)?.bool(forKey: "sound") ?? true }
-        set { UserDefaults(suiteName: suiteName)?.set(newValue, forKey: "sound") }
+        get { return KeyboardSettings.soundEnabled }
+        set { KeyboardSettings.soundEnabled = newValue }
     }
 }
