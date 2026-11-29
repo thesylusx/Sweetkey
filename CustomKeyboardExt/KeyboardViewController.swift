@@ -3,6 +3,7 @@ import UIKit
 final class KeyboardViewController: UIInputViewController {
     private let engine = BanglaPhoneticEngine()
     private let aiService = AIService()
+    private let clipboard = ClipboardManager()
     
     private var isBanglaMode = true
     private var isNumberMode = false
@@ -17,6 +18,7 @@ final class KeyboardViewController: UIInputViewController {
     private let emojiPanel = EmojiPanel()
     private let gifPanel = GIFPanel()
     private let stickerPanel = StickerPanel()
+    private let clipboardBar = ClipboardHistoryBar()
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -25,17 +27,21 @@ final class KeyboardViewController: UIInputViewController {
     
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        // অ্যাপ থেকে থিম লোড করা
+        theme = ThemeManager.shared.currentTheme
+        applyTheme()
         checkPendingVoiceText()
     }
 
     private func setupUI() {
         view.backgroundColor = theme.background
         
+        // টুলবার
         toolbar.delegate = self
-        toolbar.applyTheme(theme)
         toolbar.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(toolbar)
         
+        // সাজেশন বার
         suggestionBar.showsHorizontalScrollIndicator = false
         suggestionBar.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(suggestionBar)
@@ -45,11 +51,19 @@ final class KeyboardViewController: UIInputViewController {
         suggestionStack.translatesAutoresizingMaskIntoConstraints = false
         suggestionBar.addSubview(suggestionStack)
         
+        // ক্লিপবোর্ড বার (লুকানো থাকবে)
+        clipboardBar.delegate = self
+        clipboardBar.isHidden = true
+        clipboardBar.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(clipboardBar)
+        
+        // মেইন কী-বোর্ড
         keyStack.axis = .vertical
         keyStack.spacing = 6
         keyStack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(keyStack)
         
+        // প্যানেলগুলো
         emojiPanel.delegate = self
         gifPanel.delegate = self
         stickerPanel.delegate = self
@@ -66,6 +80,7 @@ final class KeyboardViewController: UIInputViewController {
         gifPanel.isHidden = true
         stickerPanel.isHidden = true
         
+        // কনস্ট্রেইন্ট সেটআপ
         NSLayoutConstraint.activate([
             toolbar.topAnchor.constraint(equalTo: view.topAnchor),
             toolbar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -83,7 +98,12 @@ final class KeyboardViewController: UIInputViewController {
             suggestionStack.bottomAnchor.constraint(equalTo: suggestionBar.bottomAnchor),
             suggestionStack.heightAnchor.constraint(equalTo: suggestionBar.heightAnchor),
             
-            keyStack.topAnchor.constraint(equalTo: suggestionBar.bottomAnchor, constant: 6),
+            clipboardBar.topAnchor.constraint(equalTo: suggestionBar.bottomAnchor),
+            clipboardBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            clipboardBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            clipboardBar.heightAnchor.constraint(equalToConstant: 40),
+            
+            keyStack.topAnchor.constraint(equalTo: clipboardBar.bottomAnchor, constant: 6),
             keyStack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 4),
             keyStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -4),
             keyStack.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -6)
@@ -91,7 +111,7 @@ final class KeyboardViewController: UIInputViewController {
         
         for panel in [emojiPanel, gifPanel, stickerPanel] {
             NSLayoutConstraint.activate([
-                panel.topAnchor.constraint(equalTo: suggestionBar.bottomAnchor, constant: 6),
+                panel.topAnchor.constraint(equalTo: clipboardBar.bottomAnchor, constant: 6),
                 panel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 4),
                 panel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -4),
                 panel.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -6)
@@ -99,6 +119,18 @@ final class KeyboardViewController: UIInputViewController {
         }
         
         buildKeys()
+        applyTheme()
+    }
+    
+    private func applyTheme() {
+        view.backgroundColor = theme.background
+        toolbar.applyTheme(theme)
+        suggestionBar.backgroundColor = theme.toolbarBackground
+        clipboardBar.applyTheme(theme)
+        emojiPanel.applyTheme(theme)
+        gifPanel.applyTheme(theme)
+        stickerPanel.applyTheme(theme)
+        buildKeys() // বাটন রিফ্রেশ করা নতুন থিমের জন্য
     }
 
     private func buildKeys() {
@@ -255,6 +287,7 @@ final class KeyboardViewController: UIInputViewController {
         emojiPanel.isHidden = true
         gifPanel.isHidden = true
         stickerPanel.isHidden = true
+        clipboardBar.isHidden = true
         panel.isHidden = false
     }
     
@@ -263,9 +296,9 @@ final class KeyboardViewController: UIInputViewController {
         emojiPanel.isHidden = true
         gifPanel.isHidden = true
         stickerPanel.isHidden = true
+        clipboardBar.isHidden = true
     }
     
-    // MARK: - Voice Text Check
     private func checkPendingVoiceText() {
         guard let pending = SharedVoiceStore.peekPendingVoiceText(), !pending.isEmpty else { return }
         
@@ -292,13 +325,23 @@ extension KeyboardViewController: KeyboardToolbarDelegate {
     func toolbarDidTapEmoji() { showPanel(emojiPanel) }
     func toolbarDidTapGIF() { showPanel(gifPanel) }
     func toolbarDidTapSticker() { stickerPanel.reloadStickers(); showPanel(stickerPanel) }
-    func toolbarDidTapClipboard() { /* ফেজ ৫ */ }
+    
+    func toolbarDidTapClipboard() {
+        clipboard.refreshFromPasteboard()
+        clipboardBar.reload(with: clipboard.items)
+        
+        // টগল লজিক
+        let isCurrentlyHidden = clipboardBar.isHidden
+        showKeyboard() // প্রথমে সব লুকাই
+        if isCurrentlyHidden {
+            clipboardBar.isHidden = false
+        }
+    }
     
     func toolbarDidTapAI() {
         let text = currentBuffer.isEmpty ? (textDocumentProxy.documentContextBeforeInput ?? "") : currentBuffer
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         
-        // লোডিং ইন্ডিকেটর দেখানো
         showKeyboard()
         clearSuggestions()
         let loadingBtn = UIButton(type: .system)
@@ -312,7 +355,6 @@ extension KeyboardViewController: KeyboardToolbarDelegate {
                 self.clearSuggestions()
                 switch result {
                 case .success(let output):
-                    // ফলাফল সাজেশন বারে দেখানো
                     let btn = UIButton(type: .system)
                     btn.setTitle(output, for: .normal)
                     btn.setTitleColor(.white, for: .normal)
@@ -333,22 +375,11 @@ extension KeyboardViewController: KeyboardToolbarDelegate {
         }
     }
     
-    func toolbarDidTapSettings() { /* ফেজ ৫ */ }
+    func toolbarDidTapSettings() { /* সেটিংস লিংক */ }
     
     func toolbarDidTapVoice() {
-        // কিবোর্ড থেকে হোস্ট অ্যাপ ওপেন করা
         if let url = URL(string: "sweetkey://voice") {
-            extensionContext?.open(url, completionHandler: { success in
-                if !success {
-                    let alert = UIAlertController(
-                        title: "সমস্যা",
-                        message: "Sweetkey অ্যাপ খোলা যাচ্ছে না। Allow Full Access চালু আছে কিনা দেখুন।",
-                        preferredStyle: .alert
-                    )
-                    alert.addAction(UIAlertAction(title: "ঠিক আছে", style: .default))
-                    self.present(alert, animated: true)
-                }
-            })
+            extensionContext?.open(url, completionHandler: nil)
         }
     }
 }
@@ -377,4 +408,16 @@ extension KeyboardViewController: StickerPanelDelegate {
         showKeyboard()
     }
     func stickerPanelDidRequestSwitchToABC() { showKeyboard() }
+}
+
+extension KeyboardViewController: ClipboardHistoryBarDelegate {
+    func clipboardBarDidSelect(_ text: String) {
+        textDocumentProxy.insertText(text)
+        showKeyboard()
+        HapticManager.shared.success()
+    }
+    func clipboardBarDidRequestClear() {
+        clipboard.clear()
+        clipboardBar.reload(with: [])
+    }
 }
