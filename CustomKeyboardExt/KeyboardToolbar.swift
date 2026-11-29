@@ -13,27 +13,28 @@ protocol KeyboardToolbarDelegate: AnyObject {
 final class KeyboardToolbar: UIView {
     weak var delegate: KeyboardToolbarDelegate?
     private var buttons: [UIButton] = []
-    
+    private var emojiButton: UIButton?
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         setup()
     }
     required init?(coder: NSCoder) { fatalError() }
-    
+
     private func setup() {
         let stack = UIStackView()
         stack.distribution = .fillEqually
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
-        
+
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
             stack.topAnchor.constraint(equalTo: topAnchor),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor)
         ])
-        
-        let items = [
+
+        let items: [(String, Selector)] = [
             ("😀", #selector(emojiTapped)),
             ("GIF", #selector(gifTapped)),
             ("🏷️", #selector(stickerTapped)),
@@ -42,22 +43,28 @@ final class KeyboardToolbar: UIView {
             ("🎙️", #selector(voiceTapped)),
             ("⚙️", #selector(settingsTapped))
         ]
-        
-        for (title, action) in items {
+
+        for (index, item) in items.enumerated() {
             let btn = UIButton(type: .system)
-            btn.setTitle(title, for: .normal)
+            btn.setTitle(item.0, for: .normal)
             btn.titleLabel?.font = .systemFont(ofSize: 16, weight: .medium)
-            btn.addTarget(self, action: action, for: .touchUpInside)
+            btn.addTarget(self, action: item.1, for: .touchUpInside)
             stack.addArrangedSubview(btn)
             buttons.append(btn)
+            if index == 0 { emojiButton = btn }
         }
     }
-    
+
+    /// "ইমোজি বাটন লুকান" সেটিং অনুযায়ী
+    func setEmojiButtonHidden(_ hidden: Bool) {
+        emojiButton?.isHidden = hidden
+    }
+
     func applyTheme(_ theme: KeyboardTheme) {
         backgroundColor = theme.toolbarBackground
         buttons.forEach { $0.setTitleColor(theme.toolbarText, for: .normal) }
     }
-    
+
     @objc private func emojiTapped() { delegate?.toolbarDidTapEmoji() }
     @objc private func gifTapped() { delegate?.toolbarDidTapGIF() }
     @objc private func stickerTapped() { delegate?.toolbarDidTapSticker() }

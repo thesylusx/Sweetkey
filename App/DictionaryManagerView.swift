@@ -10,6 +10,12 @@ struct DictionaryManagerView: View {
         var id: String { return rawValue }
     }
 
+    struct WordItem: Identifiable {
+        let word: String
+        let count: Int
+        var id: String { return word }
+    }
+
     @State private var tab: Tab = .bangla
     @State private var storage: LearnedWordsStore.Storage = LearnedWordsStore.load()
     @State private var pinned: [String] = KeyboardSettings.pinnedTexts
@@ -53,14 +59,13 @@ struct DictionaryManagerView: View {
 
     // MARK: - শেখা শব্দ
 
-    private var currentWords: [(word: String, count: Int)] {
+    private var currentWords: [WordItem] {
         let source = (tab == .bangla) ? storage.bangla : storage.english
-        return source
-            .sorted { first, second in
-                if first.value != second.value { return first.value > second.value }
-                return first.key < second.key
-            }
-            .map { (word: $0.key, count: $0.value) }
+        let items = source.map { WordItem(word: $0.key, count: $0.value) }
+        return items.sorted { first, second in
+            if first.count != second.count { return first.count > second.count }
+            return first.word < second.word
+        }
     }
 
     private var learnedSection: some View {
@@ -70,7 +75,7 @@ struct DictionaryManagerView: View {
                 Text("এখনো কোনো শব্দ শেখা হয়নি। কিবোর্ডে টাইপ করলে এখানে জমা হবে।")
                     .foregroundColor(.secondary)
             } else {
-                ForEach(words, id: \.word) { item in
+                ForEach(words) { item in
                     HStack {
                         Text(item.word)
                         Spacer()
@@ -92,7 +97,7 @@ struct DictionaryManagerView: View {
         }
     }
 
-    private func deleteWords(at offsets: IndexSet, from words: [(word: String, count: Int)]) {
+    private func deleteWords(at offsets: IndexSet, from words: [WordItem]) {
         var updated = storage
         for index in offsets {
             guard index < words.count else { continue }
