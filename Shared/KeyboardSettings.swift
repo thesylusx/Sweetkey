@@ -3,11 +3,117 @@ import CoreGraphics
 
 /// App Group-ভিত্তিক সব সেটিংসের একমাত্র উৎস।
 /// Host App (SwiftUI) এবং Keyboard Extension দুটোই এই ফাইল থেকে একই key ও একই ডিফল্ট মান পড়ে।
+///
+/// App Group আইডি এখানে হার্ডকোড করা নেই: রানটাইমে অ্যাপের ভেতরের embedded.mobileprovision পড়ে
+/// যে গ্রুপগুলো আসলে অনুমতি পেয়েছে সেগুলো থেকে যেটা থেকে সত্যিই container পাওয়া যায় সেটাই বেছে নেয়।
+/// কোনোটাই কাজ না করলে লোকাল (UserDefaults.standard) মোডে চলে — কিবোর্ড ডিফল্ট সেটিংস দিয়ে চালু হয়, ক্র্যাশ করে না।
 enum KeyboardSettings {
 
-    static let suiteName = "group.com.sweet.customkeyboard"
+    // MARK: - App Group রিজলিউশন
 
-    static let defaults: UserDefaults = UserDefaults(suiteName: suiteName) ?? UserDefaults.standard
+    /// project.yml-এর entitlements-এ যে আইডি দেওয়া আছে (প্রথম অগ্রাধিকার)
+    static let defaultGroupID = "group.com.sweet.customkeyboard"
+
+    struct StorageResolution {
+        /// যে গ্রুপটি সত্যিই কাজ করছে (nil মানে কোনোটাই নয়)
+        let groupID: String?
+        /// যে গ্রুপগুলো যাচাই করা হয়েছে (ক্রমানুসারে)
+        let candidates: [String]
+        /// embedded.mobileprovision পাওয়া গেছে কি না
+        let profileFound: Bool
+        /// provisioning profile-এ অনুমোদিত App Group তালিকা
+        let profileGroups: [String]
+    }
+
+    static let storage: StorageResolution = resolveStorage()
+
+    /// সম্পূর্ণ কাজ করা গ্রুপ আইডি; না থাকলে ডিফল্ট নাম (কাজে লাগবে না, শুধু তথ্যের জন্য)
+    static var suiteName: String {
+        return storage.groupID ?? defaultGroupID
+    }
+
+    /// App Group সত্যিই কাজ করছে কি না
+    static var appGroupAvailable: Bool {
+        return storage.groupID != nil
+    }
+
+    /// শেয়ার্ড ফাইল ফোল্ডার (স্টিকার ইত্যাদি); App Group না থাকলে nil
+    static var sharedContainerURL: URL? {
+        guard let id = storage.groupID else { return nil }
+        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id)
+    }
+
+    /// সব সেটিংস এখান থেকে পড়া/লেখা হয়। শেয়ার্ড গ্রুপ না পেলে UserDefaults.standard (ক্র্যাশ হয় না)
+    static let defaults: UserDefaults = {
+        if let id = storage.groupID, let shared = UserDefaults(suiteName: id) {
+            return shared
+        }
+        return UserDefaults.standard
+    }()
+
+    /// অ্যাপ ও কিবোর্ডের ডায়াগনস্টিক আউটপুট
+    static var diagnosticSummary: String {
+        var lines: [String] = []
+        lines.append("ব্যবহৃত গ্রুপ: \(storage.groupID ?? "কোনোটাই কাজ করছে না (লোকাল মোড)")")
+        lines.append("Provisioning profile: \(storage.profileFound ? "পাওয়া গেছে" : "পাওয়া যায়নি")")
+        if storage.profileGroups.isEmpty {
+            lines.append("Profile-এর App Group: (কোনোটাই নেই)")
+        } else {
+            lines.append("Profile-এর App Group: " + storage.profileGroups.joined(separator: ", "))
+        }
+        lines.append("যাচাই করা গ্রুপ: " + storage.candidates.joined(separator: ", "))
+        return lines.joined(separator: "\n")
+    }
+
+    private static func resolveStorage() -> StorageResolution {
+        let profile = embeddedProfileInfo()
+
+        var candidates: [String] = []
+        func addCandidate(_ id: String) {
+            if !id.isEmpty && !candidates.contains(id) {
+                candidates.append(id)
+            }
+        }
+        addCandidate(defaultGroupID)
+        for id in profile.groups {
+            addCandidate(id)
+        }
+
+        var chosen: String? = nil
+        for id in candidates {
+            if FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id) != nil {
+                chosen = id
+                break
+            }
+        }
+
+        return StorageResolution(
+            groupID: chosen,
+            candidates: candidates,
+            profileFound: profile.found,
+            profileGroups: profile.groups
+        )
+    }
+
+    /// সাইন করা IPA-তে থাকা embedded.mobileprovision থেকে App Group তালিকা পড়ে।
+    /// (Host App ও Keyboard Extension দুটোর ভেতরেই নিজের bundle-এর প্রোফাইল থাকার কথা)
+    private static func embeddedProfileInfo() -> (found: Bool, groups: [String]) {
+        guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+              let data = try? Data(contentsOf: url) else {
+            return (false, [])
+        }
+        guard let start = data.range(of: Data("<?xml".utf8)),
+              let end = data.range(of: Data("</plist>".utf8), options: [], in: start.upperBound..<data.endIndex) else {
+            return (true, [])
+        }
+        let xml = data.subdata(in: start.lowerBound..<end.upperBound)
+        guard let plist = (try? PropertyListSerialization.propertyList(from: xml, options: [], format: nil)) as? [String: Any],
+              let entitlements = plist["Entitlements"] as? [String: Any],
+              let groups = entitlements["com.apple.security.application-groups"] as? [String] else {
+            return (true, [])
+        }
+        return (true, groups.filter { !$0.contains("*") })
+    }
 
     // MARK: - Keys
 
@@ -28,6 +134,9 @@ enum KeyboardSettings {
         case giphyAPIKey = "gif.giphyAPIKey"
         case pinnedTexts = "pinnedTexts"
         case heartbeat = "diag.keyboardHeartbeat"
+        case customBackground = "theme.custom.background"
+        case customKeyColor = "theme.custom.key"
+        case customAccent = "theme.custom.accent"
     }
 
     // MARK: - Defaults
@@ -45,6 +154,9 @@ enum KeyboardSettings {
         static let quickBackspace = false
         static let showKeyPreview = true
         static let geminiModel = "gemini-flash-latest"
+        static let customBackground = "#1C1C1E"
+        static let customKeyColor = "#3A3A3C"
+        static let customAccent = "#0A84FF"
     }
 
     // MARK: - Snapshot (কিবোর্ড এক্সটেনশন একবারে সব পড়ে নেয়)
@@ -73,6 +185,24 @@ enum KeyboardSettings {
         )
     }
 
+    /// সব সেটিংসের একটি স্বাক্ষর-স্ট্রিং; বদলালে কিবোর্ড লাইভ রিলোড করে (Live Test-এর জন্য)
+    static var settingsSignature: String {
+        let parts: [String] = [
+            selectedThemeID,
+            customBackgroundHex, customKeyHex, customAccentHex,
+            String(heightScale), String(longPressDelay),
+            String(hidePopupKeys), String(autoCapitalization), String(showNumberRow),
+            String(hideEmojiButton), String(quickBackspace), String(showKeyPreview),
+            String(hapticsEnabled), String(soundEnabled)
+        ]
+        return parts.joined(separator: "|")
+    }
+
+    /// থিম-সংক্রান্ত সেটিংসের স্বাক্ষর (কাস্টম রং বদলালেও থিম রিফ্রেশ হয়)
+    static var themeSignature: String {
+        return [selectedThemeID, customBackgroundHex, customKeyHex, customAccentHex].joined(separator: "|")
+    }
+
     // MARK: - Primitive readers
 
     private static func readBool(_ key: Key, fallback: Bool) -> Bool {
@@ -83,6 +213,11 @@ enum KeyboardSettings {
     private static func readDouble(_ key: Key, fallback: Double) -> Double {
         guard defaults.object(forKey: key.rawValue) != nil else { return fallback }
         return defaults.double(forKey: key.rawValue)
+    }
+
+    private static func readString(_ key: Key, fallback: String) -> String {
+        let raw = (defaults.string(forKey: key.rawValue) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return raw.isEmpty ? fallback : raw
     }
 
     // MARK: - Typed values
@@ -117,6 +252,23 @@ enum KeyboardSettings {
     static var quickBackspace: Bool { return readBool(.quickBackspace, fallback: Default.quickBackspace) }
     static var showKeyPreview: Bool { return readBool(.showKeyPreview, fallback: Default.showKeyPreview) }
 
+    // MARK: - Custom theme (hex রঙ, যেমন #1C1C1E)
+
+    static var customBackgroundHex: String {
+        get { return readString(.customBackground, fallback: Default.customBackground) }
+        set { defaults.set(newValue, forKey: Key.customBackground.rawValue) }
+    }
+
+    static var customKeyHex: String {
+        get { return readString(.customKeyColor, fallback: Default.customKeyColor) }
+        set { defaults.set(newValue, forKey: Key.customKeyColor.rawValue) }
+    }
+
+    static var customAccentHex: String {
+        get { return readString(.customAccent, fallback: Default.customAccent) }
+        set { defaults.set(newValue, forKey: Key.customAccent.rawValue) }
+    }
+
     // MARK: - API keys
 
     static var geminiAPIKey: String {
@@ -125,8 +277,7 @@ enum KeyboardSettings {
     }
 
     static var geminiModel: String {
-        let raw = (defaults.string(forKey: Key.geminiModel.rawValue) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return raw.isEmpty ? Default.geminiModel : raw
+        return readString(.geminiModel, fallback: Default.geminiModel)
     }
 
     static var giphyAPIKey: String {
@@ -153,10 +304,6 @@ enum KeyboardSettings {
         return value > 0 ? Date(timeIntervalSince1970: value) : nil
     }
 
-    static var appGroupAvailable: Bool {
-        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: suiteName) != nil
-    }
-
     // MARK: - Reset
 
     /// শুধু UI/টাইপিং সেটিংস ডিফল্টে ফেরায়। API key, পিন করা টেক্সট ও শেখা শব্দ অক্ষত থাকে।
@@ -164,7 +311,8 @@ enum KeyboardSettings {
         let keys: [Key] = [
             .selectedTheme, .haptics, .sound, .heightScale, .longPressDelay,
             .hidePopupKeys, .autoCapitalization, .showNumberRow, .hideEmojiButton,
-            .quickBackspace, .showKeyPreview
+            .quickBackspace, .showKeyPreview,
+            .customBackground, .customKeyColor, .customAccent
         ]
         for key in keys {
             defaults.removeObject(forKey: key.rawValue)

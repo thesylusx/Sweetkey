@@ -12,17 +12,45 @@ struct KeyboardTheme {
     let toolbarText: UIColor
     let accentColor: UIColor
 
-    // MARK: - সব থিমের তালিকা
+    // MARK: - সব প্রিসেট থিমের তালিকা (Custom থিম আলাদা, নিচে দেখুন)
 
     static let all: [KeyboardTheme] = [
         defaultDark, light, neon, amoled, pinkBlossom, materialBlue, forestGreen, sunset
     ]
 
+    /// id "custom" হলে ইউজারের বাছাই করা রঙ (App Group/UserDefaults থেকে) দিয়ে থিম বানায়
     static func theme(forID id: String) -> KeyboardTheme {
+        if id == "custom" { return custom() }
         return all.first(where: { $0.id == id }) ?? defaultDark
     }
 
-    // MARK: - থিম
+    // MARK: - Custom থিম
+
+    static func custom() -> KeyboardTheme {
+        let background = UIColor(hex: KeyboardSettings.customBackgroundHex) ?? UIColor.black
+        let key = UIColor(hex: KeyboardSettings.customKeyHex) ?? UIColor.darkGray
+        let accent = UIColor(hex: KeyboardSettings.customAccentHex) ?? UIColor.systemBlue
+
+        let keyIsDark = key.luminance < 0.5
+        let keyText: UIColor = keyIsDark ? UIColor.white : UIColor.black
+        let special = key.shifted(by: keyIsDark ? 0.12 : -0.12)
+        let toolbar = background.shifted(by: background.luminance < 0.5 ? 0.05 : -0.05)
+
+        return KeyboardTheme(
+            id: "custom",
+            displayName: "Custom",
+            background: background,
+            keyBackground: key,
+            keyText: keyText,
+            specialKeyBackground: special,
+            specialKeyText: keyText,
+            toolbarBackground: toolbar,
+            toolbarText: keyText.withAlphaComponent(0.7),
+            accentColor: accent
+        )
+    }
+
+    // MARK: - প্রিসেট থিম
 
     static let defaultDark = KeyboardTheme(
         id: "dark",
@@ -127,4 +155,43 @@ struct KeyboardTheme {
         toolbarText: UIColor(red: 1.00, green: 0.78, blue: 0.50, alpha: 1),
         accentColor: UIColor(red: 1.00, green: 0.42, blue: 0.21, alpha: 1)
     )
+}
+
+// MARK: - রঙের সহায়ক (hex, উজ্জ্বলতা)
+
+extension UIColor {
+
+    /// "#RRGGBB" বা "RRGGBB" থেকে রঙ বানায়
+    convenience init?(hex: String) {
+        var value = hex.trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.hasPrefix("#") { value.removeFirst() }
+        guard value.count == 6, let number = UInt64(value, radix: 16) else { return nil }
+        let red = CGFloat((number >> 16) & 0xFF) / 255.0
+        let green = CGFloat((number >> 8) & 0xFF) / 255.0
+        let blue = CGFloat(number & 0xFF) / 255.0
+        self.init(red: red, green: green, blue: blue, alpha: 1.0)
+    }
+
+    /// ০ (কালো) থেকে ১ (সাদা) পর্যন্ত আনুমানিক উজ্জ্বলতা
+    var luminance: CGFloat {
+        var red: CGFloat = 0
+        var green: CGFloat = 0
+        var blue: CGFloat = 0
+        var alpha: CGFloat = 0
+        getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        return 0.299 * red + 0.587 * green + 0.114 * blue
+    }
+
+    /// প্রতিটি চ্যানেলে amount যোগ/বিয়োগ করে (০...১ এর মধ্যে আটকে)
+    func shifted(by amount: CGFloat) -> UIColor {
+        var red: CGFloat = 0
+        var green: CGFloat = 0
+        var blue: CGFloat = 0
+        var alpha: CGFloat = 0
+        getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        let r = min(1, max(0, red + amount))
+        let g = min(1, max(0, green + amount))
+        let b = min(1, max(0, blue + amount))
+        return UIColor(red: r, green: g, blue: b, alpha: alpha)
+    }
 }

@@ -1,16 +1,19 @@
 import Foundation
 
 final class LearnedWordsManager {
-    private let suiteName = "group.com.sweet.customkeyboard"
     private let storageKey = "sweetkey.learnedWords"
     private let maxWordsPerLanguage = 500
     private var banglaWords: [String: Int] = [:]
     private var englishWords: [String: Int] = [:]
 
+    /// সবসময় KeyboardSettings.defaults থেকে পড়ে (App Group না থাকলে লোকাল মোড)
     func load() {
-        guard let defaults = UserDefaults(suiteName: suiteName),
-              let data = defaults.data(forKey: storageKey),
-              let decoded = try? JSONDecoder().decode(Storage.self, from: data) else { return }
+        guard let data = KeyboardSettings.defaults.data(forKey: storageKey),
+              let decoded = try? JSONDecoder().decode(Storage.self, from: data) else {
+            banglaWords = [:]
+            englishWords = [:]
+            return
+        }
         banglaWords = decoded.bangla
         englishWords = decoded.english
     }
@@ -29,6 +32,31 @@ final class LearnedWordsManager {
         save()
     }
 
+    /// ভুল কমিট হয়ে গেলে (যেমন Last Word Buffer দিয়ে ফেরত আনলে) শব্দটির গণনা এক কমায়
+    func forget(word: String, language: BanglaPhoneticEngine.Language) {
+        let key = word.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !key.isEmpty else { return }
+        switch language {
+        case .bangla:
+            if let count = banglaWords[key] {
+                if count <= 1 {
+                    banglaWords.removeValue(forKey: key)
+                } else {
+                    banglaWords[key] = count - 1
+                }
+            }
+        case .english:
+            if let count = englishWords[key] {
+                if count <= 1 {
+                    englishWords.removeValue(forKey: key)
+                } else {
+                    englishWords[key] = count - 1
+                }
+            }
+        }
+        save()
+    }
+
     func suggestions(for prefix: String, language: BanglaPhoneticEngine.Language) -> [String] {
         let lower = prefix.lowercased()
         let dict = language == .bangla ? banglaWords : englishWords
@@ -38,16 +66,14 @@ final class LearnedWordsManager {
 
     private func trim(_ dict: inout [String: Int]) {
         let sorted = dict.sorted { $0.value > $1.value }
-        // টাইপ মিসম্যাচ ফিক্স করা হয়েছে এখানে
         let topItems = sorted.prefix(maxWordsPerLanguage).map { ($0.key, $0.value) }
         dict = Dictionary(uniqueKeysWithValues: topItems)
     }
 
     private func save() {
         let storage = Storage(bangla: banglaWords, english: englishWords)
-        guard let data = try? JSONEncoder().encode(storage),
-              let defaults = UserDefaults(suiteName: suiteName) else { return }
-        defaults.set(data, forKey: storageKey)
+        guard let data = try? JSONEncoder().encode(storage) else { return }
+        KeyboardSettings.defaults.set(data, forKey: storageKey)
     }
 
     private struct Storage: Codable {
