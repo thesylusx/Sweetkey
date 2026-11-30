@@ -11,6 +11,12 @@ settings:
     MARKETING_VERSION: "1.0.0"
     CURRENT_PROJECT_VERSION: "1"
 
+# ── App Group নোট ──
+# দুটো target-এরই entitlements-এ হুবহু একই App Group আইডি দেওয়া আছে।
+# আপনার Apple Developer অ্যাকাউন্টে যে App Group রেজিস্টার করেছেন তার নাম যদি আলাদা হয়,
+# তাহলেও কোড নিজে provisioning profile থেকে সঠিক আইডি বের করে নেবে (Shared/KeyboardSettings.swift দেখুন)।
+# আইডি বদলাতে চাইলে নিচের দুটো entitlements ব্লকে এবং KeyboardSettings.defaultGroupID একসাথে বদলান।
+
 targets:
   Sweetkey:
     type: application
@@ -32,16 +38,13 @@ targets:
       properties:
         CFBundleDisplayName: Sweetkey
         LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
         NSMicrophoneUsageDescription: "ভয়েস টাইপিংয়ের জন্য মাইক্রোফোন প্রয়োজন।"
         NSSpeechRecognitionUsageDescription: "কথাকে টেক্সটে রূপান্তর করতে স্পিচ রিকগনিশন প্রয়োজন।"
         CFBundleURLTypes:
           - CFBundleURLName: com.sweet.sweetkey
             CFBundleURLSchemes:
               - sweetkey
-        UILaunchScreen:
-          UIColorName: ""
-        UISupportedInterfaceOrientations:
-          - UIInterfaceOrientationPortrait
     dependencies:
       - target: CustomKeyboardExt
         embed: true
@@ -71,10 +74,8 @@ targets:
           NSExtensionPointIdentifier: com.apple.keyboard-service
           NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).KeyboardViewController"
           NSExtensionAttributes:
-            IsASCIICapable: false
+            # English মোড ও Email/URL লেআউট আছে, তাই true (false রাখলে বাংলা-ওনলি বলে iOS সীমাবদ্ধ ফিল্ডে দেখাবে না)
+            IsASCIICapable: true
             PrefersRightToLeft: false
             PrimaryLanguage: bn
             RequestsOpenAccess: true
-            SupportedLanguages:
-              - bn
-              - en-US
