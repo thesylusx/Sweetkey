@@ -7,18 +7,31 @@ final class VoiceInputManager: ObservableObject {
     enum AuthStatus { case unknown, denied, authorized }
 
     @Published var isRecording = false
+    /// ইংরেজি হরফে এলে Avro/Banglish দিয়ে বাংলায় রূপান্তরিত হয়ে এখানে আসে (Gemini-তে এটাই যায়)
     @Published var transcript = ""
     @Published var errorMessage: String?
     @Published var authStatus: AuthStatus = .unknown
+
+    /// স্পিচ রিকগনাইজারের কাঁচা আউটপুট (রূপান্তরের আগে)
+    private(set) var rawTranscript = ""
 
     private let audioEngine = AVAudioEngine()
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
     private let speechRecognizer: SFSpeechRecognizer?
+    private let usingBanglaLocale: Bool
+    private let converter = AvroConverter()
 
     init() {
-        speechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: "bn-BD"))
-            ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
+        // কেবল bn-BD ব্যবহার করা হয়। যদি এই ডিভাইসে bn-BD রিকগনিশন না থাকে, তবে ইংরেজি রিকগনাইজার চালু হয়
+        // এবং তার (Banglish) আউটপুট নিচের converter দিয়ে বাংলায় যায়।
+        if let bangla = SFSpeechRecognizer(locale: Locale(identifier: "bn-BD")) {
+            speechRecognizer = bangla
+            usingBanglaLocale = true
+        } else {
+            speechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
+            usingBanglaLocale = false
+        }
     }
 
     func requestPermissions() async {
@@ -43,7 +56,12 @@ final class VoiceInputManager: ObservableObject {
             errorMessage = "Speech recognizer এখন উপলব্ধ নয়।"; return
         }
 
-        transcript = ""; errorMessage = ""
+        transcript = ""
+        rawTranscript = ""
+        errorMessage = ""
+        if !usingBanglaLocale {
+            errorMessage = "ℹ️ এই ডিভাইসে bn-BD রিকগনিশন পাওয়া যায়নি; ইংরেজি অক্ষরে শুনে ফোনেটিক নিয়মে বাংলায় রূপান্তর করা হচ্ছে।"
+        }
         recognitionTask?.cancel(); recognitionTask = nil
 
         do {
@@ -58,7 +76,7 @@ final class VoiceInputManager: ObservableObject {
             let inputNode = audioEngine.inputNode
             let format = inputNode.outputFormat(forBus: 0)
             inputNode.removeTap(onBus: 0)
-            
+
             inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
                 request.append(buffer)
             }
@@ -67,7 +85,10 @@ final class VoiceInputManager: ObservableObject {
                 guard let self else { return }
                 Task { @MainActor in
                     if let result {
-                        self.transcript = result.bestTranscription.formattedString
+                        let raw = result.bestTranscription.formattedString
+                        self.rawTranscript = raw
+                        // Gemini-তে পাঠানোর আগে: Banglish/ইংরেজি হরফ → বাংলা (Avro + অভিধান)
+                        self.transcript = self.converter.convertText(raw)
                         if result.isFinal { self.stopRecording() }
                     }
                     if error != nil { self.stopRecording() }
