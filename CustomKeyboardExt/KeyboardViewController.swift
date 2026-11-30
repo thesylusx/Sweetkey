@@ -24,6 +24,14 @@ final class KeyboardViewController: UIInputViewController {
         var isSpacer = false
     }
 
+    /// Last Word Buffer: শেষ কমিট হওয়া শব্দের আসল (raw) ইংরেজি/Banglish রূপ ও বাংলা রূপ
+    private struct LastCommit {
+        let raw: String
+        let converted: String
+        let trailing: String
+        let language: BanglaPhoneticEngine.Language
+    }
+
     // MARK: - Config
 
     private let pinPrefix = "📌 "
@@ -55,6 +63,8 @@ final class KeyboardViewController: UIInputViewController {
     private var panel: Panel = .keys
     private var isBanglaMode = true
     private var currentBuffer = ""
+    private var lastCommit: LastCommit?
+    private var isRestoringWord = false
     private var context: KeyboardContextType = .standard
     private var isDecimalPad = false
     private var contextSignature = ""
@@ -236,6 +246,7 @@ final class KeyboardViewController: UIInputViewController {
             hasSetupContext = true
             context = newContext
             currentBuffer = ""
+            lastCommit = nil
             switch newContext {
             case .numberOnly, .phoneNumber:
                 page = .dialPad
@@ -511,6 +522,8 @@ final class KeyboardViewController: UIInputViewController {
 
     @objc private func keyTouchDown(_ sender: KeyButton) {
         sender.longPressFired = false
+        // শব্দ ফেরত আনার (Last Word Buffer) সময় কী ইনপুট আটকে রাখা হয়
+        if isRestoringWord { return }
 
         switch sender.kind {
         case .letter, .symbol, .space:
@@ -538,6 +551,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     @objc private func keyTapped(_ sender: KeyButton) {
+        if isRestoringWord { return }
         if sender.longPressFired {
             sender.longPressFired = false
             return
@@ -576,6 +590,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func insertAlternate(_ text: String) {
+        lastCommit = nil
         if isBanglaMode { commitBuffer() } else { finishEnglishWord() }
         textDocumentProxy.insertText(text)
         afterTextChange()
@@ -589,6 +604,7 @@ final class KeyboardViewController: UIInputViewController {
             shiftState = .off
             updateShiftUI()
         }
+        lastCommit = nil
 
         if isBanglaMode {
             // Avro: বাংলা মোডে অক্ষর বাফারে জমা হয়, স্পেস/সাজেশনে কনভার্ট হয়ে বসে
@@ -601,6 +617,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func handleSymbol(_ id: String) {
+        lastCommit = nil
         if isBanglaMode { commitBuffer() } else { finishEnglishWord() }
         textDocumentProxy.insertText(id)
         afterTextChange()
@@ -609,9 +626,15 @@ final class KeyboardViewController: UIInputViewController {
     private func handleSpace() {
         let now = Date()
         if isBanglaMode && !currentBuffer.isEmpty {
-            commitBuffer()
+            let raw = currentBuffer
+            let converted = commitBuffer()
             textDocumentProxy.insertText(" ")
+            // Last Word Buffer: ব্যাকস্পেসে ফেরত আনার জন্য আসল raw স্ট্রিং মনে রাখা
+            if let converted = converted {
+                lastCommit = LastCommit(raw: raw, converted: converted, trailing: " ", language: .bangla)
+            }
         } else {
+            lastCommit = nil
             if !isBanglaMode { finishEnglishWord() }
             if now.timeIntervalSince(lastSpaceTap) < 0.4 && shouldConvertDoubleSpace() {
                 textDocumentProxy.deleteBackward()
@@ -635,6 +658,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func handleReturn() {
+        lastCommit = nil
         if isBanglaMode { commitBuffer() } else { finishEnglishWord() }
         textDocumentProxy.insertText("\n")
         afterTextChange()
@@ -655,8 +679,11 @@ final class KeyboardViewController: UIInputViewController {
     // MARK: - Delete (কুইক ব্যাকস্পেস সেটিং অনুযায়ী)
 
     private func deleteDown() {
-        performDelete(wholeWord: false)
         stopDeleteRepeat()
+        // কমিটের ঠিক পরে ব্যাকস্পেস: বাংলা শব্দ মুছে raw ফেরত আনে; এ ক্ষেত্রে হোল্ড-টু-রিপিট শুরু হয় না
+        if tryRestoreLastWord() { return }
+
+        performDelete(wholeWord: false)
         deleteHoldTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in
             guard let self = self else { return }
             let wordMode = self.settings.quickBackspace
@@ -684,6 +711,7 @@ final class KeyboardViewController: UIInputViewController {
             refreshSuggestions()
             return
         }
+        lastCommit = nil
         if wholeWord {
             deleteWordBackward()
         } else {
@@ -713,6 +741,81 @@ final class KeyboardViewController: UIInputViewController {
         for _ in 0..<max(count, 1) {
             textDocumentProxy.deleteBackward()
         }
+    }
+
+    // MARK: - Last Word Buffer (কমিটের পর ব্যাকস্পেসে raw ফেরত আনা)
+
+    /// শর্ত মিললে শেষ কমিট হওয়া বাংলা শব্দ (+ শেষের স্পেস) মুছে raw স্ট্রিং বাফারে ফেরত আনা শুরু করে।
+    /// শুরু হলে true ফেরত দেয় (তখন সাধারণ ব্যাকস্পেস চালানো হয় না)।
+    private func tryRestoreLastWord() -> Bool {
+        guard isBanglaMode, currentBuffer.isEmpty, !isRestoringWord, panel == .keys, let last = lastCommit else {
+            return false
+        }
+        let suffix = last.converted + last.trailing
+        let before = textDocumentProxy.documentContextBeforeInput ?? ""
+        // কার্সারের আগের টেক্সট সত্যিই কমিট হওয়া শব্দ + স্পেস দিয়ে শেষ হচ্ছে কি না যাচাই
+        guard before.hasSuffix(suffix) else {
+            lastCommit = nil
+            return false
+        }
+        let target = String(before.dropLast(suffix.count))
+        isRestoringWord = true
+        let budget = suffix.unicodeScalars.count + 6
+        continueRestore(last, target: target, previous: nil, attemptsLeft: budget)
+        return true
+    }
+
+    /// বাংলা অক্ষরগুচ্ছ একসাথে মুছতে পারে, তাই প্রতি ধাপে context দেখে মোছা হয় (প্রতি ধাপে ~15ms অপেক্ষা)
+    private func continueRestore(_ last: LastCommit, target: String, previous: String?, attemptsLeft: Int) {
+        let current = textDocumentProxy.documentContextBeforeInput ?? ""
+
+        if current == target {
+            finishRestore(last)
+            return
+        }
+
+        if attemptsLeft <= 0 {
+            // নিরাপত্তা: আটকে গেলে থামি, বাফার ফেরত আনি না
+            isRestoringWord = false
+            lastCommit = nil
+            return
+        }
+
+        if current.hasPrefix(target) {
+            // context এখনো আপডেট হয়নি (আগের ধাপের মতোই) — আবার না মুছে অপেক্ষা
+            if let previous = previous, previous == current {
+                scheduleRestore(last, target: target, previous: current, attemptsLeft: attemptsLeft - 1)
+                return
+            }
+            textDocumentProxy.deleteBackward()
+            scheduleRestore(last, target: target, previous: current, attemptsLeft: attemptsLeft - 1)
+            return
+        }
+
+        if target.hasPrefix(current) {
+            // একটু বেশি মুছে গেছে — ঘাটতি অংশ ফেরত বসাই
+            textDocumentProxy.insertText(String(target.dropFirst(current.count)))
+            finishRestore(last)
+            return
+        }
+
+        // অপ্রত্যাশিত অবস্থা (টেক্সট বদলে গেছে): থামি
+        isRestoringWord = false
+        lastCommit = nil
+    }
+
+    private func scheduleRestore(_ last: LastCommit, target: String, previous: String, attemptsLeft: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.015) { [weak self] in
+            self?.continueRestore(last, target: target, previous: previous, attemptsLeft: attemptsLeft)
+        }
+    }
+
+    private func finishRestore(_ last: LastCommit) {
+        isRestoringWord = false
+        lastCommit = nil
+        currentBuffer = last.raw
+        learnedWords.forget(word: last.converted, language: last.language)
+        refreshSuggestions()
     }
 
     // MARK: - Space trackpad
@@ -913,6 +1016,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func toggleLanguage() {
         commitBuffer()
+        lastCommit = nil
         isBanglaMode.toggle()
         if isBanglaMode { shiftState = .off }
         rebuildKeys()
@@ -1114,6 +1218,7 @@ extension KeyboardViewController: SettingsPanelDelegate {
 extension KeyboardViewController: SuggestionBarDelegate {
 
     func suggestionBarDidSelect(_ suggestion: String) {
+        if isRestoringWord { return }
         if nonInsertable.contains(suggestion) {
             nonInsertable.removeAll()
             refreshSuggestions()
@@ -1125,6 +1230,7 @@ extension KeyboardViewController: SuggestionBarDelegate {
         if aiOutputs.contains(suggestion) {
             aiOutputs.removeAll()
             currentBuffer = ""
+            lastCommit = nil
             textDocumentProxy.insertText(suggestion)
             afterTextChange()
             return
@@ -1135,7 +1241,14 @@ extension KeyboardViewController: SuggestionBarDelegate {
             currentBuffer = ""
             let language: BanglaPhoneticEngine.Language = (!raw.isEmpty && suggestion == raw) ? .english : .bangla
             insertSuggestedWord(suggestion, replacing: "", language: language)
+            // Last Word Buffer: সাজেশন বাছাইয়ের পরও raw মনে রাখা
+            if !raw.isEmpty {
+                lastCommit = LastCommit(raw: raw, converted: suggestion, trailing: " ", language: language)
+            } else {
+                lastCommit = nil
+            }
         } else {
+            lastCommit = nil
             insertSuggestedWord(suggestion, replacing: currentEnglishPrefix(), language: .english)
         }
         afterTextChange()
@@ -1189,6 +1302,7 @@ extension KeyboardViewController: ClipboardHistoryBarDelegate {
 
     func clipboardBarDidSelect(_ text: String) {
         let output = text.hasPrefix(pinPrefix) ? String(text.dropFirst(pinPrefix.count)) : text
+        lastCommit = nil
         if isBanglaMode { commitBuffer() }
         textDocumentProxy.insertText(output)
         clipboardBar.isHidden = true
