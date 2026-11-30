@@ -4,7 +4,7 @@ final class KeyboardViewController: UIInputViewController {
 
     // MARK: - Services
 
-    private let engine = BanglaPhoneticEngine()
+    private let converter = AvroConverter()
     private let learnedWords = LearnedWordsManager()
     private let aiService = AIService()
     private let clipboard = ClipboardManager()
@@ -13,7 +13,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private enum Page { case letters, numbers, symbols, dialPad }
     private enum ShiftState { case off, once, caps }
-    private enum Panel { case keys, emoji, gif, sticker }
+    private enum Panel { case keys, emoji, gif, sticker, settings }
 
     private struct KeySpec {
         var id: String
@@ -83,6 +83,7 @@ final class KeyboardViewController: UIInputViewController {
     private let emojiPanel = EmojiPanel()
     private let gifPanel = GIFPanel()
     private let stickerPanel = StickerPanel()
+    private let settingsPanel = SettingsPanel()
 
     // MARK: - Lifecycle
 
@@ -131,10 +132,11 @@ final class KeyboardViewController: UIInputViewController {
         emojiPanel.delegate = self
         gifPanel.delegate = self
         stickerPanel.delegate = self
+        settingsPanel.delegate = self
         toolbar.setEmojiButtonHidden(settings.hideEmojiButton)
 
         clipboardBar.isHidden = true
-        let panels: [UIView] = [emojiPanel, gifPanel, stickerPanel]
+        let panels: [UIView] = [emojiPanel, gifPanel, stickerPanel, settingsPanel]
 
         topStack.axis = .vertical
         topStack.spacing = 0
@@ -194,10 +196,11 @@ final class KeyboardViewController: UIInputViewController {
         emojiPanel.applyTheme(theme)
         gifPanel.applyTheme(theme)
         stickerPanel.applyTheme(theme)
+        settingsPanel.applyTheme(theme)
         rebuildKeys()
     }
 
-    /// অ্যাপ থেকে বদলানো সেটিংস (App Group) পড়ে প্রয়োগ করে
+    /// সেভ করা সেটিংস (কিবোর্ডের লোকাল স্টোরেজ) পড়ে প্রয়োগ করে
     private func reloadSettings() {
         let newSettings = KeyboardSettings.snapshot()
         let newTheme = ThemeManager.shared.currentTheme
@@ -753,7 +756,8 @@ final class KeyboardViewController: UIInputViewController {
         guard !currentBuffer.isEmpty else { return nil }
         let raw = currentBuffer
         currentBuffer = ""
-        let converted = engine.convert(raw, language: .bangla)
+        // AvroConverter: Banglish অভিধান -> Avro ইঞ্জিন -> অবৈধ যুক্তাক্ষর ঠিক
+        let converted = converter.convertWord(raw)
         textDocumentProxy.insertText(converted)
         learnedWords.record(word: converted, language: .bangla)
         suggestionBar.clear()
@@ -808,9 +812,9 @@ final class KeyboardViewController: UIInputViewController {
                 return
             }
             let raw = currentBuffer
-            let converted = engine.convert(raw, language: .bangla)
+            let converted = converter.convertWord(raw)
             var list: [String] = [converted]
-            list += engine.dictionarySuggestions(for: raw, limit: 3)
+            list += converter.dictionarySuggestions(for: raw, limit: 3)
             list += learnedWords.suggestions(for: converted, language: .bangla)
             var shown = unique(list, limit: 4)
             if !shown.contains(raw) { shown.append(raw) }
@@ -924,12 +928,15 @@ final class KeyboardViewController: UIInputViewController {
         emojiPanel.isHidden = (newPanel != .emoji)
         gifPanel.isHidden = (newPanel != .gif)
         stickerPanel.isHidden = (newPanel != .sticker)
+        settingsPanel.isHidden = (newPanel != .settings)
 
         switch newPanel {
         case .gif:
             gifPanel.panelWillShow()
         case .sticker:
             stickerPanel.reloadStickers()
+        case .settings:
+            settingsPanel.reloadValues()
         default:
             break
         }
@@ -1066,14 +1073,39 @@ extension KeyboardViewController: KeyboardToolbarDelegate {
         }
     }
 
+    /// ⚙️ — অ্যাপ নয়, কিবোর্ডের ভেতরেই সেটিংস প্যানেল খোলে/বন্ধ করে
     func toolbarDidTapSettings() {
-        openHostApp("sweetkey://settings")
-        showToast("Sweetkey অ্যাপ না খুললে নিজে খুলুন")
+        if !clipboardBar.isHidden {
+            clipboardBar.isHidden = true
+        }
+        togglePanel(.settings)
     }
 
     func toolbarDidTapVoice() {
         openHostApp("sweetkey://voice")
         showToast("Sweetkey অ্যাপ না খুললে নিজে খুলে Voice Input চালু করুন")
+    }
+}
+
+// MARK: - Settings Panel Delegate
+
+extension KeyboardViewController: SettingsPanelDelegate {
+
+    func settingsPanelDidSelectTheme(_ id: String) {
+        ThemeManager.shared.currentThemeID = id
+        theme = ThemeManager.shared.currentTheme
+        applyTheme()
+        HapticManager.shared.selectionTap()
+    }
+
+    func settingsPanelDidToggleHaptics(_ enabled: Bool) {
+        ThemeManager.shared.hapticsEnabled = enabled
+        settings = KeyboardSettings.snapshot()
+        if enabled { HapticManager.shared.selectionTap() }
+    }
+
+    func settingsPanelDidRequestClose() {
+        showPanel(.keys)
     }
 }
 
