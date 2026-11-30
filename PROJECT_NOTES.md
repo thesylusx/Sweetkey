@@ -1,6 +1,6 @@
 # Sweetkey — PROJECT_NOTES (পরের চ্যাটের জন্য একমাত্র সত্যের উৎস)
 
-শেষ আপডেট: ২৯ নভেম্বর ২০২৬ — পরের সেশন শুরুর আগে এই ফাইল পড়ে নিন। কোড লিখতে হলে আগে repo-র বর্তমান ফাইল পড়ুন, স্মৃতির ওপর ভরসা নয়।
+শেষ আপডেট: ১ ডিসেম্বর ২০২৬ — পরের সেশন শুরুর আগে এই ফাইল পড়ে নিন। কোড লিখতে হলে আগে repo-র বর্তমান ফাইল পড়ুন, স্মৃতির ওপর ভরসা নয়।
 
 ## কাজের নিয়ম (ইউজারের নির্দেশ)
 
@@ -35,37 +35,40 @@
 3. `App/VoiceInputManager.swift` — `bn-BD` লোক্যাল (না পেলে en-US ফল-ব্যাক + নোট), রিকগনিশনের আউটপুট `AvroConverter.convertText` দিয়ে বাংলায় রূপান্তর হয়ে `transcript`-এ আসে (Gemini-তে সেটাই যায়)।
 4. `project.yml` — App target-এ `CustomKeyboardExt/BanglaPhoneticEngine.swift` যোগ (ভয়েসে ব্যবহারের জন্য), `ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon`, App Info-তে `UILaunchScreen: {}`, কিবোর্ডে `IsASCIICapable: true`।
 5. `Shared/KeyboardSettings.swift` — সেটিংসের একমাত্র উৎস (key/default/snapshot/`settingsSignature`/`themeSignature`, কাস্টম থিম hex রং, পিন করা টেক্সট, API key, রিসেট)।
-6. `Shared/KeyboardTheme.swift` — ৮টি প্রিসেট থিম + `KeyboardTheme.custom()` (hex থেকে) + `UIColor(hex:)`/`luminance`/`shifted(by:)`।
-7. `Shared/ThemeManager.swift`, `Shared/SharedVoiceStore.swift`, `Shared/AIService.swift` (Gemini `gemini-flash-latest`, key সেটিংস থেকে), `Shared/LearnedWordsStore.swift`।
+6. `Shared/KeyboardTheme.swift` — ৮টি প্রিসেট থিম (ids: `dark`, `light`, `neon`, `amoled`, `pink`, `blue`, `forest`, `sunset`) + `KeyboardTheme.custom()` (hex থেকে) + `UIColor(hex:)`/`luminance`/`shifted(by:)`।
+7. `Shared/ThemeManager.swift` (`currentThemeID`/`hapticsEnabled`/`soundEnabled` — গেটার ও সেটার, সবই `KeyboardSettings` দিয়ে), `Shared/SharedVoiceStore.swift`, `Shared/AIService.swift` (Gemini `gemini-flash-latest`, key সেটিংস থেকে), `Shared/LearnedWordsStore.swift`।
 8. কিবোর্ড UI অংশ: `KeyButton`, `KeyCalloutView` (কী প্রিভিউ), `KeyboardToolbar`, `SuggestionBar`, `ClipboardHistoryBar`, `HapticManager` (সাউন্ড এখন হ্যাপটিকের অধীনে নয়), `GIFPanel` (GIPHY; Tenor বন্ধ), `StickerPanel`।
-9. `KeyboardViewController.swift` (সম্পূর্ণ পুনর্লিখিত, commit `bdef856`): QWERTY রো, শিফট/ক্যাপস, নাম্বার রো, কী লং-প্রেস হিন্ট, কুইক ব্যাকস্পেস, স্পেস ট্র্যাকপ্যাড, প্যানেল সুইচিং, অটো-ক্যাপিটালাইজ, ক্লিপবোর্ড বার (পিন সহ)। **এখনো পুরোনো `BanglaPhoneticEngine` সরাসরি ডাকে** (Task A দেখুন)।
+9. `KeyboardViewController.swift`: QWERTY রো, শিফট/ক্যাপস, নাম্বার রো, কী লং-প্রেস হিন্ট, কুইক ব্যাকস্পেস, স্পেস ট্র্যাকপ্যাড, প্যানেল সুইচিং, অটো-ক্যাপিটালাইজ, ক্লিপবোর্ড বার (পিন সহ)।
 10. অ্যাপ: একটি `ContentView` (Form-ভিত্তিক সেটিংস), `ThemePickerView`, `DictionaryManagerView`, `StickerMakerView`, `VoiceInputView`/`VoiceInputManager`। (এগুলোর সেটিংস কিবোর্ডে পৌঁছায় না — দেখুন উপরের App Group অংশ।)
 11. বাগ ফিক্স (আগের সেশনে): `.amoled` থিম নেই, `SharedVoiceStore.swift`-এ AIService-এর কপি, `SuggestionBar`-এর `suggestionBackground`, ক্লিপবোর্ডে ছাঁটা টেক্সট insert, Sticker/GIF FlowLayout।
+12. **Task A — DONE (commit `6927c03`):** `KeyboardViewController` এখন `AvroConverter` (`converter.convertWord`, `converter.dictionarySuggestions`) ব্যবহার করে; `ajke` → `আজকে`, `default` → `ডিফল্ট` প্রত্যাশিত। নতুন `CustomKeyboardExt/SettingsPanel.swift` (⚙️ চাপলে কিবোর্ডের ভেতরে প্যানেল): থিম Dark/Light/Neon + হ্যাপটিক টগল, সেভ `ThemeManager` → `KeyboardSettings` → (গ্রুপ না থাকলে) `UserDefaults.standard`।
+13. **Task A-2 — Last Word Buffer DONE (commit `b372fe2`):** `KeyboardViewController`-এ `LastCommit(raw, converted, trailing, language)` ও `lastCommit`/`isRestoringWord` স্টেট। স্পেস বা সাজেশন ট্যাপে কমিটের পর raw সংরক্ষিত হয়। সাথে সাথে ব্যাকস্পেস চাপলে `tryRestoreLastWord()` কার্সারের আগের টেক্সট `converted + " "` দিয়ে শেষ হচ্ছে কি না যাচাই করে; হলে ~15ms ধাপে `deleteBackward()` চালিয়ে context লক্ষ্য-টেক্সটে (শব্দের আগের অংশ) না পৌঁছানো পর্যন্ত মোছে (বেশি মুছে ফেললে ঘাটতি অংশ ফেরত বসায়, আটকে গেলে নিরাপদে থামে), তারপর `currentBuffer = raw`, `learnedWords.forget(word:language:)`, সাজেশন বার রিফ্রেশ। রিস্টোরের সময় কী ইনপুট ও সাজেশন ট্যাপ আটকানো থাকে, এবং এ ক্ষেত্রে হোল্ড-টু-রিপিট শুরু হয় না। অক্ষর/চিহ্ন/রিটার্ন/ভাষা বদল/সাধারণ ডিলিট/ক্লিপবোর্ড ইনসার্টে `lastCommit` মুছে যায়। শুধু বাংলা মোডে কাজ করে।
+14. **Task A-3 — Haptics টগল যাচাই (কোড পরিবর্তন লাগেনি):** `HapticManager.swift` পড়া হয়েছে — `keyTap`/`specialTap`/`selectionTap`/`success`/`error` সবকটি প্রতিবার `ThemeManager.shared.hapticsEnabled` (→ `KeyboardSettings.hapticsEnabled` → `defaults.bool`) পড়ে, অফ থাকলে কম্পন হয় না। `KeyboardSettings.defaults` App Group না পেলে `UserDefaults.standard` ব্যবহার করে, আর প্যানেলের সুইচ একই `ThemeManager` সেটার দিয়ে লেখে। **মনে রাখুন:** ক্লিক **সাউন্ড** আলাদা সেটিং (`soundEnabled`, ডিফল্ট ON) — হ্যাপটিক অফ করলেও সাউন্ড বাজে। প্যানেলে সাউন্ড টগল এখনো নেই (Task B)। অফ করার পরও কম্পন হলে সম্ভবত অন্য কারণ — ডিভাইসে পরীক্ষা করে জানাতে হবে।
+- **অযাচাইকৃত:** Swift compiler নেই; Task A/A-2 কোড GitHub Actions build-এর আগে compile-যাচাই হয়নি। লাল হলে error log দিন।
 
 ## বাকি (PENDING) — ক্রমানুসারে করুন
 
-### Task A — কিবোর্ডে `AvroConverter` সংযোগ (সবচেয়ে গুরুত্বপূর্ণ)
-- `CustomKeyboardExt/KeyboardViewController.swift`-এ `private let engine = BanglaPhoneticEngine()` বাদ দিয়ে `AvroConverter` ব্যবহার করুন: `commitBuffer()` ও `refreshSuggestions()`-এ `converter.convertWord(raw)` এবং `converter.dictionarySuggestions(for:limit:)`। তবেই কিবোর্ডে `ajke → আজকে` ও Banglish অভিধান কাজ করবে।
-- সাথে **Last Word Buffer** (সম্পন্ন হয়নি; ডিজাইন ঠিক আছে): স্পেসে কমিটের সময় `LastCommit(raw, converted, trailing=" ", prefixBefore=কমিটের আগের documentContextBeforeInput)` স্টোর করুন (সাজেশন থেকে বাছাইয়েও)। কমিটের ঠিক পরে ব্যাকস্পেস চাপলে: context `converted+trailing` দিয়ে শেষ হচ্ছে পরীক্ষা করুন; হলে `deleteBackward()` ধাপে ধাপে (প্রতি ধাপের পর ~15ms async অপেক্ষা, context আপডেট না হলে অপেক্ষা, অতিরিক্ত মোছা এড়াতে) যতক্ষণ না context == `prefixBefore`; তারপর `currentBuffer = raw` বসিয়ে সাজেশন বার রিফ্রেশ, `LearnedWordsManager.forget(converted)` (ইতিমধ্যে যোগ আছে)। রিস্টোরের সময় কী ইনপুট আটকে রাখুন (flag) এবং রিস্টোর শুরু হলে হোল্ড-টু-রিপিট শুরু করবেন না।
+### Task B-বাকি — কিবোর্ডের ভেতরের Settings প্যানেল সম্পূর্ণ করা
+- সম্পন্ন: কাঠামো, থিম (Dark/Light/Neon), হ্যাপটিক টগল।
+- বাকি: বাকি ৫টি থিম (amoled, pink, blue, forest, sunset), **সাউন্ড টগল**, নাম্বার রো, ইমোজি বাটন লুকানো, কী প্রিভিউ — সব `KeyboardSettings.defaults.set(...)` দিয়ে (কিছু প্রপার্টি গ্যাটার-অনলি, setter নেই; key নাম `KeyboardSettings.Key`-তে)। GIPHY/Gemini API key ইনপুটও এখানে আনা বিবেচ্য। সেটিংস বদলালে `reloadSettings()`/`settings = KeyboardSettings.snapshot()` ডাকুন। প্যানেলের ন্যূনতম উচ্চতা ৩১০pt; বেশি সেটিং হলে `UIScrollView` লাগবে।
 
-### Task B — কিবোর্ডের ভেতরে Settings প্যানেল
-- `KeyboardToolbar.swift`-এ নতুন সেটিংস (⚙️) আইকন আছে (`toolbarDidTapSettings`) — এখন শুধু অ্যাপ খোলার চেষ্টা করে; এটাকে বদলে **কিবোর্ডের ভেতরে প্যানেল** খোলান (নতুন `SettingsPanel: UIView`, `Panel` enum-এ নতুন কেস)।
-- প্যানেলে: থিম বাছাই (৮টি প্রিসেট), হ্যাপটিক টগল, সাউন্ড টগল, (ইচ্ছামতো) নাম্বার রো, ইমোজি বাটন, কী প্রিভিউ। সব `KeyboardSettings` প্রপার্টি/`defaults.set` দিয়ে সেভ (নিচে `UserDefaults.standard`-এ ফল-ব্যাক আছে)। `Key`-গুলোর জন্য `KeyboardSettings.defaults.set(...)` ব্যবহার করুন (কিছু প্রপার্টি গ্যাটার-অনলি। setter নেই)।
-- সেটিংস বদলালে কিবোর্ডে সাথে সাথে প্রয়োগ: `reloadSettings()` ডাকুন (`viewWillAppear`-এ ইতিমধ্যে আছে)।
-
-### Task C — ভয়েস ফল-ব্যাক (Pasteboard)
+### Task C — ভয়েস ফল-ব্যাক (Pasteboard) — ভবিষ্যতের কাজ
 - App Group না থাকায় `SharedVoiceStore` কাজ করে না। `VoiceInputView`-তে টেক্সট তৈরি হওয়ার পর (ও Gemini ঠিক করার পর) `UIPasteboard.general.string = টেক্সট` দিন এবং "কপি হয়েছে — কিবোর্ডে ডান পাশের 📋 দিয়ে বসান" নোট দেখান। কিবোর্ডে `ClipboardManager.refreshFromPasteboard()` ইতিমধ্যে প্যাস্টবোর্ড থেকে পড়ে (📋 বাটন চাপলে), তাই সেখান থেকেই বসবে। কিবোর্ড থেকে অ্যাপ খোলার কোড (`openHostApp`) অনিশ্চিত — না খুললে টোস্টে বলুন অ্যাপ নিজে খুলতে।
 
-### Task D — ভবিষ্যৎ / পরে
-- **Premium Settings UI (Host App):** `App/ContentView.swift` পুনর্লিখন — হিরো হেডার, লাইভ টেস্ট `TextField` একেবারে উপরে, কার্ড-স্টাইল সেকশন (Gboard/Ridmik স্টাইল)। (মনে রাখুন: App Group না থাকলে অ্যাপের সেটিংস কিবোর্ডে যাবে না; তাই অ্যাপের UI শুধু প্রিভিউ/ডকুমেন্টেশন/AI-key স্টোরেজের জন্য অর্থবহ।)
-- **Custom Color Picker:** `ColorPicker` (SwiftUI) + কিবোর্ডের ভেতরেও কাস্টম রং বাছাইয়ের পথ (প্রিসেট স্যালেট/hex ইনপুট কিবোর্ড প্যানেলে)। `KeyboardTheme.custom()` ইতিমধ্যে তৈরি।
-- **App Icon:** `App/Assets.xcassets/AppIcon.appiconset/` তে ইউজার `1024x1024.PNG` আপলোড করেছেন, **আসল মাপ ১২৫৪×১২৫৪** (RGB, alpha নেই) — ১০২৪ নয়। সমাধান: workflow-এ xcodegen-এর আগে `sips -z 1024 1024 "App/Assets.xcassets/AppIcon.appiconset/1024x1024.PNG"` স্টেপ যোগ করুন (এখনো যোগ হয়নি)। `Contents.json` ইউজারের আপলোড করা একটি আছে (176 বাইট) — পড়ে দেখুন `filename: "1024x1024.PNG"`, `idiom: universal`, `platform: ios`, `size: 1024x1024` আছে কিনা; না থাকলে ঠিক করুন। `project.yml`-এ `ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon` ইতিমধ্যে আছে।
-- বাকি ব্যাকলগ: Last Word Buffer (Task A), লাইভ সেটিংস polling (কিবোর্ডে `settingsSignature` পরিবর্তন দেখে রিলোড — শুধু তখন কাজে লাগবে যখন সেটিংস কিবোর্ডের ভেতরেই বদলায়), কিবোর্ডে পরবর্তী শব্দ পূর্বাভাস, লাইভ ইনসার্ট (কমপোজিং অংশ টেক্সট বক্সে দেখানো)।
+### Task D — Premium Settings UI (Host App) — ভবিষ্যতের কাজ
+- `App/ContentView.swift` পুনর্লিখন — হিরো হেডার, লাইভ টেস্ট `TextField` একেবারে উপরে, কার্ড-স্টাইল সেকশন (Gboard/Ridmik স্টাইল)। (মনে রাখুন: App Group না থাকলে অ্যাপের সেটিংস কিবোর্ডে যাবে না; তাই অ্যাপের UI শুধু প্রিভিউ/ডকুমেন্টেশন/AI-key স্টোরেজের জন্য অর্থবহ।)
+- সাথে **Custom Color Picker:** `ColorPicker` (SwiftUI) + কিবোর্ডের ভেতরেও কাস্টম রং বাছাইয়ের পথ (প্রিসেট স্যালেট/hex ইনপুট)। `KeyboardTheme.custom()` ইতিমধ্যে তৈরি।
+
+### Task E — App Icon — ভবিষ্যতের কাজ
+- `App/Assets.xcassets/AppIcon.appiconset/` তে ইউজার `1024x1024.PNG` আপলোড করেছেন, **আসল মাপ ১২৫৪×১২৫৪** (RGB, alpha নেই) — ১০২৪ নয়। সমাধান: workflow-এ xcodegen-এর আগে `sips -z 1024 1024 "App/Assets.xcassets/AppIcon.appiconset/1024x1024.PNG"` স্টেপ যোগ করুন (এখনো যোগ হয়নি)। `Contents.json` (176 বাইট) পড়ে দেখুন `filename: "1024x1024.PNG"`, `idiom: universal`, `platform: ios`, `size: 1024x1024` আছে কিনা; না থাকলে ঠিক করুন। `project.yml`-এ `ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon` ইতিমধ্যে আছে।
+
+### অন্যান্য ব্যাকলগ
+- লাইভ সেটিংস polling (কিবোর্ডে `settingsSignature` পরিবর্তন দেখে রিলোড — শুধু তখন কাজে লাগবে যখন সেটিংস কিবোর্ডের ভেতরেই বদলায়), কিবোর্ডে পরবর্তী শব্দ পূর্বাভাস, লাইভ ইনসার্ট (কমপোজিং অংশ টেক্সট বক্সে দেখানো)।
 
 ## জানা সীমাবদ্ধতা
 
 - `bn-BD` স্পিচ রিকগনিশন আপল সমর্থন না করলে (ইউজারের Banglish আউটপুট দেখা যাওয়ার কারণ) ইংরেজি রিকগনাইজার + ফোনেটিক রূপান্তর ব্যবহার হয়।
 - কিবোর্ড থেকে হোস্ট অ্যাপ খোলা (responder chain হ্যাক) iOS ভার্সনের ওপর নির্ভরশীল/অপরীক্ষিত।
 - বাংলা মোডে টাইপ করা শব্দ স্পেস/সাজেশনের আগ পর্যন্ত সাজেশন বারে থাকে (বাফার পদ্ধতি)।
-- Quick Backspace বাংলায় মাঝে এক অক্ষর কম/বেশি মুছতে পারে (iOS কোন ক্লাস্টার একসাথে মোছে তার ওপর নির্ভর)।
-- GIF/স্টিকার: কপি-পেস্ট পদ্ধতি (Full Access লাগে); GIF খোঁজার জন্য GIPHY key কিবোর্ডেরই কোথাও সেট করতে হবে (অ্যাপের সেটিংস পৌঁছায় না — Task B-তে key ইনপুট যোগ করা বিবেচনায় রাখুন)। Gemini key-ও একই সমস্যা।
+- Quick Backspace বাংলায় মাঝে এক অক্ষর কম/বেশি মুছতে পারে (iOS কোন ক্লাস্টার একসাথে মোছে তার ওপর নির্ভর)। Last Word Buffer এটা context-যাচাই লুপ দিয়ে সামলায়, তবে ডিভাইসে পরীক্ষা বাকি।
+- GIF/স্টিকার: কপি-পেস্ট পদ্ধতি (Full Access লাগে); GIF খোঁজার জন্য GIPHY key কিবোর্ডেরই কোথাও সেট করতে হবে (অ্যাপের সেটিংস পৌঁছায় না — Task B-বাকিতে key ইনপুট যোগ করা বিবেচনায় রাখুন)। Gemini key-ও একই সমস্যা।
