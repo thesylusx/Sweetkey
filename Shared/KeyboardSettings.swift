@@ -122,6 +122,7 @@ enum KeyboardSettings {
         case haptics = "haptics"
         case sound = "sound"
         case heightScale = "kb.heightScale"
+        case fontScale = "kb.fontScale"
         case longPressDelay = "kb.longPressDelay"
         case hidePopupKeys = "kb.hidePopupKeys"
         case autoCapitalization = "kb.autoCapitalization"
@@ -146,6 +147,7 @@ enum KeyboardSettings {
         static let haptics = true
         static let sound = true
         static let heightScale = 1.0
+        static let fontScale = 1.0
         static let longPressDelay = 0.4
         static let hidePopupKeys = false
         static let autoCapitalization = true
@@ -170,6 +172,7 @@ enum KeyboardSettings {
         var hideEmojiButton: Bool
         var quickBackspace: Bool
         var showKeyPreview: Bool
+        var fontScale: Double = Default.fontScale
     }
 
     static func snapshot() -> Snapshot {
@@ -181,7 +184,8 @@ enum KeyboardSettings {
             showNumberRow: showNumberRow,
             hideEmojiButton: hideEmojiButton,
             quickBackspace: quickBackspace,
-            showKeyPreview: showKeyPreview
+            showKeyPreview: showKeyPreview,
+            fontScale: fontScale
         )
     }
 
@@ -190,7 +194,7 @@ enum KeyboardSettings {
         let parts: [String] = [
             selectedThemeID,
             customBackgroundHex, customKeyHex, customAccentHex,
-            String(heightScale), String(longPressDelay),
+            String(heightScale), String(fontScale), String(longPressDelay),
             String(hidePopupKeys), String(autoCapitalization), String(showNumberRow),
             String(hideEmojiButton), String(quickBackspace), String(showKeyPreview),
             String(hapticsEnabled), String(soundEnabled)
@@ -237,8 +241,16 @@ enum KeyboardSettings {
         set { defaults.set(newValue, forKey: Key.sound.rawValue) }
     }
 
+    /// কিবোর্ডের উচ্চতা (৮০%–১২০%); কিবোর্ডের ভেতরের Settings স্লাইডার এটা লেখে
     static var heightScale: Double {
-        return min(1.2, max(0.8, readDouble(.heightScale, fallback: Default.heightScale)))
+        get { return min(1.2, max(0.8, readDouble(.heightScale, fallback: Default.heightScale))) }
+        set { defaults.set(min(1.2, max(0.8, newValue)), forKey: Key.heightScale.rawValue) }
+    }
+
+    /// কী-এর লেখার সাইজ (৮০%–১৩০%); কিবোর্ডের ভেতরের Settings স্লাইডার এটা লেখে
+    static var fontScale: Double {
+        get { return min(1.3, max(0.8, readDouble(.fontScale, fallback: Default.fontScale))) }
+        set { defaults.set(min(1.3, max(0.8, newValue)), forKey: Key.fontScale.rawValue) }
     }
 
     static var longPressDelay: Double {
@@ -309,7 +321,7 @@ enum KeyboardSettings {
     /// শুধু UI/টাইপিং সেটিংস ডিফল্টে ফেরায়। API key, পিন করা টেক্সট ও শেখা শব্দ অক্ষত থাকে।
     static func resetToDefaults() {
         let keys: [Key] = [
-            .selectedTheme, .haptics, .sound, .heightScale, .longPressDelay,
+            .selectedTheme, .haptics, .sound, .heightScale, .fontScale, .longPressDelay,
             .hidePopupKeys, .autoCapitalization, .showNumberRow, .hideEmojiButton,
             .quickBackspace, .showKeyPreview,
             .customBackground, .customKeyColor, .customAccent

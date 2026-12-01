@@ -101,7 +101,7 @@ final class KeyButton: UIControl {
     }
 
     func setSymbol(_ name: String) {
-        let config = UIImage.SymbolConfiguration(pointSize: 17, weight: .regular)
+        let config = UIImage.SymbolConfiguration(pointSize: scaled(17), weight: .regular)
         iconView.image = UIImage(systemName: name, withConfiguration: config)
         iconView.isHidden = false
         titleLabel.isHidden = true
@@ -127,17 +127,23 @@ final class KeyButton: UIControl {
         updateAppearance()
     }
 
+    /// Settings-এর "Font Size" স্লাইডার (KeyboardSettings.fontScale) অনুযায়ী মাপ বদলায়।
+    /// কিবোর্ড rebuildKeys() করলে কীগুলো নতুন করে বানানো হয়, তখনই নতুন মাপ বসে।
+    private func scaled(_ size: CGFloat) -> CGFloat {
+        return size * CGFloat(KeyboardSettings.fontScale)
+    }
+
     private func font(for text: String?) -> UIFont {
         switch kind {
         case .letter:
-            return .systemFont(ofSize: 23, weight: .regular)
+            return .systemFont(ofSize: scaled(23), weight: .regular)
         case .symbol:
             let length = text?.count ?? 1
-            return .systemFont(ofSize: length > 1 ? 16 : 22, weight: .regular)
+            return .systemFont(ofSize: scaled(length > 1 ? 16 : 22), weight: .regular)
         case .function, .action:
-            return .systemFont(ofSize: 15, weight: .regular)
+            return .systemFont(ofSize: scaled(15), weight: .regular)
         case .space:
-            return .systemFont(ofSize: 14, weight: .regular)
+            return .systemFont(ofSize: scaled(14), weight: .regular)
         }
     }
 

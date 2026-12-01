@@ -207,6 +207,7 @@ final class KeyboardViewController: UIInputViewController {
         let layoutChanged = newSettings.showNumberRow != settings.showNumberRow
             || newSettings.hideEmojiButton != settings.hideEmojiButton
             || newSettings.hidePopupKeys != settings.hidePopupKeys
+            || newSettings.fontScale != settings.fontScale
         let themeChanged = newTheme.id != theme.id
 
         settings = newSettings
@@ -1107,6 +1108,17 @@ extension KeyboardViewController: SettingsPanelDelegate {
         ThemeManager.shared.hapticsEnabled = enabled
         settings = KeyboardSettings.snapshot()
         if enabled { HapticManager.shared.selectionTap() }
+    }
+
+    /// Keyboard Height / Font Size: মান KeyboardSettings-এ সেভ হয়ে গেছে; এখানে সাথে সাথে কিবোর্ডে প্রয়োগ হয়
+    /// (উচ্চতা -> updateHeight, ফন্ট সাইজ বদলালে -> rebuildKeys; দুটোই reloadSettings-এর ভেতরে)
+    func settingsPanelDidChangeLayout() {
+        reloadSettings()
+        HapticManager.shared.selectionTap()
+    }
+
+    func settingsPanelDidReport(_ message: String) {
+        showToast(message)
     }
 
     func settingsPanelDidRequestClose() {
