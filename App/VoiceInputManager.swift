@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import AVFoundation
 import Speech
 
@@ -11,6 +12,11 @@ final class VoiceInputManager: ObservableObject {
     @Published var transcript = ""
     @Published var errorMessage: String?
     @Published var authStatus: AuthStatus = .unknown
+
+    /// Pasteboard ফল-ব্যাক: কপি হওয়ার পর true হয়। View-তে `.alert(isPresented: $voice.showPasteboardAlert)` বাইন্ড করতে হবে
+    @Published var showPasteboardAlert = false
+    /// App Group নেই, তাই কিবোর্ডে সরাসরি পাঠানো যায় না
+    let pasteboardAlertMessage = "Text copied. Tap to paste in keyboard."
 
     /// স্পিচ রিকগনাইজারের কাঁচা আউটপুট (রূপান্তরের আগে)
     private(set) var rawTranscript = ""
@@ -59,6 +65,7 @@ final class VoiceInputManager: ObservableObject {
         transcript = ""
         rawTranscript = ""
         errorMessage = ""
+        showPasteboardAlert = false
         if !usingBanglaLocale {
             errorMessage = "ℹ️ এই ডিভাইসে bn-BD রিকগনিশন পাওয়া যায়নি; ইংরেজি অক্ষরে শুনে ফোনেটিক নিয়মে বাংলায় রূপান্তর করা হচ্ছে।"
         }
@@ -113,5 +120,16 @@ final class VoiceInputManager: ObservableObject {
         recognitionTask?.cancel(); recognitionTask = nil
         isRecording = false
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    // MARK: - Pasteboard ফল-ব্যাক (App Group ছাড়া)
+
+    /// Gemini টেক্সট ঠিক করার পর এটাকে ডাকুন: টেক্সট UIPasteboard.general-এ কপি হয় এবং অ্যালার্ট দেখানোর সংকেত দেয়।
+    /// কিবোর্ডে ফিরে এসে ইউজার ক্লিপবোর্ড বার (📋) থেকে বসাবেন (Full Access লাগবে)।
+    func deliverCorrectedText(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        UIPasteboard.general.string = trimmed
+        showPasteboardAlert = true
     }
 }
