@@ -104,12 +104,26 @@ final class AvroConverter {
         return BanglaConjunctRules.fix(converted)
     }
 
-    /// অভিধান-ভিত্তিক সাজেশন (Banglish + ইঞ্জিনের অভিধান)
+    /// সাজেশন: Banglish অভিধান (প্রিফিক্স) + ইঞ্জিনের অভিধান + ফাজি ম্যাচ (larini → পারিনি, bool → ভুল)।
+    /// ফাজি ম্যাচের জন্য অন্তত একটি জায়গা সংরক্ষিত থাকে, যাতে প্রিফিক্স সাজেশনের ভিড়ে সংশোধন হারিয়ে না যায়।
     func dictionarySuggestions(for prefix: String, limit: Int = 3) -> [String] {
-        var result = BanglishDictionary.suggestions(for: prefix, limit: limit)
+        var base = BanglishDictionary.suggestions(for: prefix, limit: limit)
         for item in engine.dictionarySuggestions(for: prefix, limit: limit) {
-            if !result.contains(item) { result.append(item) }
-            if result.count >= limit { break }
+            if !base.contains(item) { base.append(item) }
+        }
+
+        let fuzzy = BanglaFuzzyMatcher.suggestions(for: prefix, limit: 2)
+        let reserved = fuzzy.isEmpty ? 0 : 1
+
+        var result: [String] = []
+        for item in base where result.count < limit - reserved && !result.contains(item) {
+            result.append(item)
+        }
+        for item in fuzzy where result.count < limit && !result.contains(item) {
+            result.append(item)
+        }
+        for item in base where result.count < limit && !result.contains(item) {
+            result.append(item)
         }
         return Array(result.prefix(limit))
     }

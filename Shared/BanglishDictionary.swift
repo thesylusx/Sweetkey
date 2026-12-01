@@ -30,6 +30,29 @@ enum BanglishDictionary {
         return result
     }
 
+    /// সব (ইংরেজি, বাংলা) জোড়া — অক্ষর-ক্রমে সাজানো (ফাজি ম্যাচিং এটা ব্যবহার করে)
+    static func allPairs() -> [(String, String)] {
+        var result: [(String, String)] = []
+        for key in table.keys.sorted() {
+            if let value = table[key] {
+                result.append((key, value))
+            }
+        }
+        return result
+    }
+
+    /// "ইংরেজি:বাংলা" ফরম্যাটের ফাঁকা-দিয়ে-আলাদা তালিকা থেকে জোড়া বানায় (বাংলা অংশে ফাঁকা থাকা চলবে না)
+    private static func parseCompact(_ raw: String) -> [(String, String)] {
+        var result: [(String, String)] = []
+        for token in raw.split(whereSeparator: { $0.isWhitespace }) {
+            let parts = token.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: true)
+            if parts.count == 2 {
+                result.append((String(parts[0]), String(parts[1])))
+            }
+        }
+        return result
+    }
+
     private static let table: [String: String] = {
         let pairs: [(String, String)] = [
             // ডিভাইস ও প্রযুক্তি
@@ -107,6 +130,91 @@ enum BanglishDictionary {
             // মোবাইল অপারেটর
             ("airtel", "এয়ারটেল"), ("grameenphone", "গ্রামীণফোন"), ("robi", "রবি"), ("banglalink", "বাংলালিংক")
         ]
-        return Dictionary(pairs, uniquingKeysWith: { first, _ in first })
+        return Dictionary(pairs + BanglishDictionary.parseCompact(BanglishDictionary.extraEntries), uniquingKeysWith: { first, _ in first })
     }()
+
+    // MARK: - সম্প্রসারিত অভিধান (৫০০+ নতুন শব্দ, "ইংরেজি:বাংলা")
+    // একই key দুবার থাকলে আগেরটা (উপরের pairs) জেতে।
+
+    private static let extraEntries = """
+        number:নাম্বার time:টাইম date:ডেট day:ডে week:উইক problem:প্রবলেম solution:সলিউশন question:কোয়েশ্চেন answer:আনসার point:পয়েন্ট
+        idea:আইডিয়া plan:প্ল্যান team:টিম group:গ্রুপ friend:ফ্রেন্ড family:ফ্যামিলি party:পার্টি birthday:বার্থডে gift:গিফট surprise:সারপ্রাইজ
+        tension:টেনশন life:লাইফ love:লাভ smart:স্মার্ট style:স্টাইল fashion:ফ্যাশন look:লুক cute:কিউট hot:হট cool:কুল
+        fresh:ফ্রেশ fast:ফাস্ট slow:স্লো super:সুপার special:স্পেশাল normal:নরমাল simple:সিম্পল easy:ইজি hard:হার্ড free:ফ্রি
+        open:ওপেন close:ক্লোজ start:স্টার্ট stop:স্টপ pause:পজ play:প্লে skip:স্কিপ next:নেক্সট back:ব্যাক home:হোম
+        main:মেইন final:ফাইনাল first:ফার্স্ট last:লাস্ট new:নিউ old:ওল্ড big:বিগ small:স্মল full:ফুল half:হাফ
+        double:ডাবল single:সিঙ্গেল total:টোটাল extra:এক্সট্রা minimum:মিনিমাম maximum:ম্যাক্সিমাম average:এভারেজ percent:পার্সেন্ট minute:মিনিট second:সেকেন্ড
+        night:নাইট sunday:সানডে monday:মনডে tuesday:টিউসডে wednesday:ওয়েডনেসডে thursday:থার্সডে friday:ফ্রাইডে saturday:স্যাটারডে weekend:উইকএন্ড
+        january:জানুয়ারি february:ফেব্রুয়ারি march:মার্চ april:এপ্রিল june:জুন july:জুলাই august:আগস্ট september:সেপ্টেম্বর october:অক্টোবর november:নভেম্বর december:ডিসেম্বর
+        hobby:হবি chance:চান্স risk:রিস্ক focus:ফোকাস mood:মুড fun:ফান joke:জোক funny:ফানি mistake:মিসটেক
+
+        database:ডেটাবেস backup:ব্যাকআপ restore:রিস্টোর reset:রিসেট restart:রিস্টার্ট reboot:রিবুট shutdown:শাটডাউন format:ফরম্যাট driver:ড্রাইভার storage:স্টোরেজ
+        memory:মেমোরি processor:প্রসেসর cpu:সিপিইউ gpu:জিপিইউ disk:ডিস্ক drive:ড্রাইভ usb:ইউএসবি pendrive:পেনড্রাইভ mouse:মাউস monitor:মনিটর
+        printer:প্রিন্টার scanner:স্ক্যানার webcam:ওয়েবক্যাম microphone:মাইক্রোফোন mic:মাইক earphone:ইয়ারফোন earbuds:ইয়ারবাডস powerbank:পাওয়ারব্যাংক adapter:অ্যাডাপ্টার plug:প্লাগ
+        port:পোর্ট hdmi:এইচডিএমআই touch:টাচ display:ডিসপ্লে brightness:ব্রাইটনেস volume:ভলিউম silent:সাইলেন্ট vibration:ভাইব্রেশন ringtone:রিংটোন wallpaper:ওয়ালপেপার widget:উইজেট
+        icon:আইকন shortcut:শর্টকাট automation:অটোমেশন script:স্ক্রিপ্ট extension:এক্সটেনশন plugin:প্লাগইন module:মডিউল library:লাইব্রেরি framework:ফ্রেমওয়ার্ক repository:রিপজিটরি
+        commit:কমিট branch:ব্রাঞ্চ merge:মার্জ build:বিল্ড deploy:ডিপ্লয় release:রিলিজ debug:ডিবাগ compile:কম্পাইল terminal:টার্মিনাল command:কমান্ড
+        token:টোকেন key:কী api:এপিআই url:ইউআরএল domain:ডোমেইন hosting:হোস্টিং cloud:ক্লাউড cache:ক্যাশ cookie:কুকি proxy:প্রক্সি
+        firewall:ফায়ারওয়াল security:সিকিউরিটি privacy:প্রাইভেসি encryption:এনক্রিপশন antivirus:অ্যান্টিভাইরাস virus:ভাইরাস hacker:হ্যাকার hack:হ্যাক crack:ক্র্যাক mod:মড
+        sideload:সাইডলোড jailbreak:জেলব্রেক tweak:টুইক
+
+        snapchat:স্ন্যাপচ্যাট linkedin:লিংকডইন pinterest:পিনটারেস্ট reddit:রেডিট discord:ডিসকর্ড zoom:জুম skype:স্কাইপ netflix:নেটফ্লিক্স spotify:স্পটিফাই amazon:অ্যামাজন
+        daraz:দারাজ uber:উবার pathao:পাঠাও foodpanda:ফুডপান্ডা rocket:রকেট paypal:পেপ্যাল microsoft:মাইক্রোসফট excel:এক্সেল powerpoint:পাওয়ারপয়েন্ট pdf:পিডিএফ
+        photoshop:ফটোশপ canva:ক্যানভা capcut:ক্যাপকাট meta:মেটা chatgpt:চ্যাটজিপিটি gemini:জেমিনি claude:ক্লড linux:লিনাক্স mac:ম্যাক macbook:ম্যাকবুক
+        ipad:আইপ্যাড airpods:এয়ারপডস oppo:অপো vivo:ভিভো realme:রিয়েলমি nokia:নোকিয়া huawei:হুয়াওয়ে walton:ওয়ালটন symphony:সিম্ফনি intel:ইন্টেল
+        nvidia:এনভিডিয়া amd:এএমডি asus:এসুস lenovo:লেনোভো acer:এসার dell:ডেল toyota:টয়োটা honda:হন্ডা suzuki:সুজুকি yamaha:ইয়ামাহা bajaj:বাজাজ
+
+        quantity:কোয়ান্টিটি amount:অ্যামাউন্ট budget:বাজেট income:ইনকাম expense:এক্সপেন্স cost:কস্ট rate:রেট tax:ট্যাক্স vat:ভ্যাট due:ডিউ paid:পেইড
+        unpaid:আনপেইড credit:ক্রেডিট debit:ডেবিট loan:লোন interest:ইন্টারেস্ট saving:সেভিং savings:সেভিংস deposit:ডিপোজিট withdraw:উইথড্র transfer:ট্রান্সফার
+        transaction:ট্রানজ্যাকশন receipt:রিসিপ্ট memo:মেমো voucher:ভাউচার coupon:কুপন offer:অফার sale:সেল brand:ব্র্যান্ড quality:কোয়ালিটি original:অরিজিনাল
+        fake:ফেইক warranty:ওয়ারেন্টি guarantee:গ্যারান্টি return:রিটার্ন refund:রিফান্ড exchange:এক্সচেঞ্জ courier:কুরিয়ার parcel:পার্সেল shipping:শিপিং cod:সিওডি
+        cart:কার্ট wishlist:উইশলিস্ট category:ক্যাটাগরি collection:কালেকশন variant:ভ্যারিয়েন্ট sample:স্যাম্পল demo:ডেমো trial:ট্রায়াল subscription:সাবস্ক্রিপশন premium:প্রিমিয়াম
+        pro:প্রো lite:লাইট plus:প্লাস business:বিজনেস company:কোম্পানি partner:পার্টনার owner:ওনার seller:সেলার buyer:বায়ার supplier:সাপ্লায়ার
+        vendor:ভেন্ডর agent:এজেন্ট staff:স্টাফ salary:স্যালারি bonus:বোনাস commission:কমিশন contract:কন্ট্রাক্ট agreement:এগ্রিমেন্ট license:লাইসেন্স
+
+        subject:সাবজেক্ট course:কোর্স lesson:লেসন homework:হোমওয়ার্ক assignment:অ্যাসাইনমেন্ট notes:নোটস page:পেজ chapter:চ্যাপ্টার syllabus:সিলেবাস routine:রুটিন
+        schedule:শিডিউল admission:অ্যাডমিশন certificate:সার্টিফিকেট degree:ডিগ্রি diploma:ডিপ্লোমা engineer:ইঞ্জিনিয়ার engineering:ইঞ্জিনিয়ারিং technician:টেকনিশিয়ান mechanic:মেকানিক
+        electrician:ইলেকট্রিশিয়ান plumber:প্লাম্বার pilot:পাইলট nurse:নার্স patient:পেশেন্ট clinic:ক্লিনিক pharmacy:ফার্মেসি capsule:ক্যাপসুল syrup:সিরাপ injection:ইনজেকশন
+        gym:জিম exercise:এক্সারসাইজ diet:ডায়েট protein:প্রোটিন vitamin:ভিটামিন calorie:ক্যালরি yoga:যোগা football:ফুটবল cricket:ক্রিকেট match:ম্যাচ
+        goal:গোল score:স্কোর tournament:টুর্নামেন্ট captain:ক্যাপ্টেন coach:কোচ ground:গ্রাউন্ড stadium:স্টেডিয়াম ticket:টিকেট
+
+        restaurant:রেস্টুরেন্ট hotel:হোটেল burger:বার্গার pizza:পিজ্জা sandwich:স্যান্ডউইচ biscuit:বিস্কুট chocolate:চকলেট cake:কেক icecream:আইসক্রিম juice:জুস
+        coffee:কফি soda:সোডা cola:কোলা chips:চিপস noodles:নুডলস pasta:পাস্তা chicken:চিকেন beef:বিফ mutton:মাটন kabab:কাবাব biryani:বিরিয়ানি
+        sauce:সস ketchup:কেচাপ butter:বাটার cheese:চিজ lemon:লেমন packet:প্যাকেট glass:গ্লাস plate:প্লেট fridge:ফ্রিজ freezer:ফ্রিজার
+        oven:ওভেন microwave:মাইক্রোওয়েভ blender:ব্লেন্ডার cooker:কুকার fan:ফ্যান light:লাইট bulb:বাল্ব tv:টিভি ac:এসি heater:হিটার geyser:গিজার
+        inverter:ইনভার্টার generator:জেনারেটর voltage:ভোল্টেজ ampere:অ্যাম্পিয়ার watt:ওয়াট wire:ওয়্যার breaker:ব্রেকার fuse:ফিউজ meter:মিটার transformer:ট্রান্সফরমার multiplug:মাল্টিপ্লাগ
+        sofa:সোফা mattress:ম্যাট্রেস pillow:পিলো curtain:কার্টেন carpet:কার্পেট tiles:টাইলস paint:পেইন্ট cement:সিমেন্ট rod:রড lock:লক cupboard:কাবার্ড locker:লকার
+        shirt:শার্ট tshirt:টিশার্ট pant:প্যান্ট jeans:জিন্স jacket:জ্যাকেট hoodie:হুডি jogger:জগার polo:পোলো sneaker:স্নিকার sandal:স্যান্ডেল socks:সক্স
+        cap:ক্যাপ mask:মাস্ক sunglass:সানগ্লাস watch:ওয়াচ belt:বেল্ট wallet:ওয়ালেট bag:ব্যাগ umbrella:আমব্রেলা shampoo:শ্যাম্পু lotion:লোশন cream:ক্রিম powder:পাউডার spray:স্প্রে
+
+        motorcycle:মোটরসাইকেল scooter:স্কুটার cycle:সাইকেল truck:ট্রাক van:ভ্যান taxi:ট্যাক্সি cng:সিএনজি ambulance:অ্যাম্বুলেন্স pickup:পিকআপ tractor:ট্রাক্টর lorry:লরি
+        launch:লঞ্চ ship:শিপ plane:প্লেন flight:ফ্লাইট airport:এয়ারপোর্ট station:স্টেশন stand:স্ট্যান্ড signal:সিগন্যাল traffic:ট্রাফিক petrol:পেট্রোল diesel:ডিজেল
+        octane:অকটেন fuel:ফুয়েল gear:গিয়ার clutch:ক্লাচ tank:ট্যাংক tyre:টায়ার horn:হর্ন mirror:মিরর indicator:ইন্ডিকেটর speed:স্পিড mileage:মাইলেজ
+        parking:পার্কিং garage:গ্যারেজ workshop:ওয়ার্কশপ spare:স্পেয়ার parts:পার্টস accessories:অ্যাক্সেসরিজ exhaust:এক্সহস্ট silencer:সাইলেন্সার spring:স্প্রিং bearing:বিয়ারিং piston:পিস্টন
+        filter:ফিল্টার sensor:সেন্সর abs:এবিএস disc:ডিস্ক tubeless:টিউবলেস sprocket:স্প্রকেট pump:পাম্প motor:মোটর washer:ওয়াশার nozzle:নজল pressure:প্রেশার
+
+        layout:লেআউট sketch:স্কেচ drawing:ড্রয়িং model:মডেল render:রেন্ডার vector:ভেক্টর raster:রাস্টার layer:লেয়ার scale:স্কেল dimension:ডাইমেনশন
+        tolerance:টলারেন্স thickness:থিকনেস width:উইডথ height:হাইট length:লেংথ depth:ডেপথ radius:রেডিয়াস diameter:ডায়ামিটার angle:অ্যাঙ্গেল inch:ইঞ্চি
+        feet:ফিট centimeter:সেন্টিমিটার millimeter:মিলিমিটার kilogram:কিলোগ্রাম gram:গ্রাম liter:লিটার kilometer:কিলোমিটার mm:মিমি cm:সেমি kg:কেজি km:কিমি
+        toolpath:টুলপাথ gcode:জিকোড dxf:ডিএক্সএফ svg:এসভিজি png:পিএনজি jpg:জেপিজি mp4:এমপি৪ mp3:এমপি৩ plywood:প্লাইউড mdf:এমডিএফ
+        veneer:ভেনিয়ার polish:পলিশ laminate:ল্যামিনেট bit:বিট spindle:স্পিন্ডল vacuum:ভ্যাকুয়াম laser:লেজার
+
+        chat:চ্যাট inbox:ইনবক্স mention:মেনশন tag:ট্যাগ hashtag:হ্যাশট্যাগ trending:ট্রেন্ডিং viral:ভাইরাল reel:রিল reels:রিলস shorts:শর্টস channel:চ্যানেল
+        followers:ফলোয়ার্স moderator:মডারেটর member:মেম্বার request:রিকোয়েস্ট invite:ইনভাইট join:জয়েন leave:লিভ create:ক্রিয়েট add:অ্যাড remove:রিমুভ
+        restrict:রিস্ট্রিক্ট verify:ভেরিফাই verified:ভেরিফাইড otp:ওটিপি pin:পিন scan:স্ক্যান qr:কিউআর barcode:বারকোড selfie:সেলফি effect:ইফেক্ট caption:ক্যাপশন
+        thumbnail:থাম্বনেইল subtitle:সাবটাইটেল trailer:ট্রেলার episode:এপিসোড season:সিজন streaming:স্ট্রিমিং torrent:টরেন্ট magnet:ম্যাগনেট playlist:প্লেলিস্ট podcast:পডকাস্ট
+        album:অ্যালবাম radio:রেডিও news:নিউজ breaking:ব্রেকিং
+
+        accept:অ্যাকসেপ্ট reject:রিজেক্ট approve:অ্যাপ্রুভ pending:পেন্ডিং failed:ফেইলড success:সাকসেস warning:ওয়ার্নিং alert:অ্যালার্ট info:ইনফো help:হেল্প
+        support:সাপোর্ট feedback:ফিডব্যাক review:রিভিউ rating:রেটিং star:স্টার refresh:রিফ্রেশ reload:রিলোড sync:সিংক connect:কানেক্ট disconnect:ডিসকানেক্ট
+        connected:কানেক্টেড available:অ্যাভেইলেবল enable:এনাবল disable:ডিজেবল enabled:এনাবলড disabled:ডিজেবলড select:সিলেক্ট selected:সিলেক্টেড drag:ড্র্যাগ drop:ড্রপ
+        swipe:সোয়াইপ scroll:স্ক্রল click:ক্লিক tap:ট্যাপ press:প্রেস hold:হোল্ড type:টাইপ typing:টাইপিং enter:এন্টার space:স্পেস shift:শিফট
+        tab:ট্যাব escape:এসকেপ backspace:ব্যাকস্পেস caps:ক্যাপস unlock:আনলক fingerprint:ফিঙ্গারপ্রিন্ট face:ফেস pattern:প্যাটার্ন passcode:পাসকোড
+
+        sir:স্যার madam:ম্যাডাম boss:বস bro:ব্রো guys:গাইজ boy:বয় girl:গার্ল baby:বেবি sweet:সুইট dear:ডিয়ার darling:ডার্লিং miss:মিস mr:মিস্টার mrs:মিসেস
+        congratulations:কনগ্র্যাচুলেশনস congrats:কনগ্র্যাটস sure:শিওর fine:ফাইন great:গ্রেট good:গুড best:বেস্ট nice:নাইস awesome:অসাম wow:ওয়াও oops:ওপস
+        perfect:পারফেক্ট correct:কারেক্ট wrong:রং right:রাইট left:লেফট true:ট্রু false:ফলস morning:মর্নিং afternoon:আফটারনুন evening:ইভনিং
+        holiday:হলিডে vacation:ভ্যাকেশন tour:ট্যুর trip:ট্রিপ travel:ট্রাভেল booking:বুকিং room:রুম resort:রিসোর্ট beach:বিচ picnic:পিকনিক camping:ক্যাম্পিং
+        photography:ফটোগ্রাফি photographer:ফটোগ্রাফার studio:স্টুডিও event:ইভেন্ট wedding:ওয়েডিং stage:স্টেজ decoration:ডেকোরেশন catering:ক্যাটারিং invitation:ইনভিটেশন sound:সাউন্ড dj:ডিজে
+        """
 }
