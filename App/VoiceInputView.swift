@@ -34,6 +34,9 @@ struct VoiceInputView: View {
             }
             .task { await voice.requestPermissions() }
             .onDisappear { voice.stopRecording() }
+            .alert(voice.pasteboardAlertMessage, isPresented: $voice.showPasteboardAlert) {
+                Button("OK", role: .cancel) { }
+            }
         }
     }
 
@@ -133,8 +136,11 @@ struct VoiceInputView: View {
             DispatchQueue.main.async {
                 isFixingWithAI = false
                 switch result {
-                case .success(let output): fixedText = output
-                case .failure(let error): voice.errorMessage = "AI: \(error.localizedDescription)"
+                case .success(let output):
+                    fixedText = output
+                    voice.deliverCorrectedText(output)
+                case .failure(let error):
+                    voice.errorMessage = "AI: \(error.localizedDescription)"
                 }
             }
         }

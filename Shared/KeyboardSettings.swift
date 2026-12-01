@@ -1,118 +1,54 @@
 import Foundation
 import CoreGraphics
 
-/// App Group-ভিত্তিক সব সেটিংসের একমাত্র উৎস।
+/// সব সেটিংসের একমাত্র উৎস।
 /// Host App (SwiftUI) এবং Keyboard Extension দুটোই এই ফাইল থেকে একই key ও একই ডিফল্ট মান পড়ে।
 ///
-/// App Group আইডি এখানে হার্ডকোড করা নেই: রানটাইমে অ্যাপের ভেতরের embedded.mobileprovision পড়ে
-/// যে গ্রুপগুলো আসলে অনুমতি পেয়েছে সেগুলো থেকে যেটা থেকে সত্যিই container পাওয়া যায় সেটাই বেছে নেয়।
-/// কোনোটাই কাজ না করলে লোকাল (UserDefaults.standard) মোডে চলে — কিবোর্ড ডিফল্ট সেটিংস দিয়ে চালু হয়, ক্র্যাশ করে না।
+/// ইউজারের নিজস্ব Apple Developer অ্যাকাউন্ট নেই (শেয়ার্ড সার্টিফিকেট) — তাই App Group ব্যবহার করা হয় না।
+/// সব সেটিংস **কঠোরভাবে `UserDefaults.standard`-এ** সেভ হয়। কোনো App Group / suite / provisioning profile
+/// খোঁজা হয় না, যাতে ভুল করেও রিসেলারের (বা অন্য কারো) গ্রুপে সেটিংস না লেখা হয়।
+/// Host App ও Keyboard Extension আলাদা স্টোরেজ দেখে; কিবোর্ডের সেটিংস কিবোর্ডের ভেতরের ⚙️ প্যানেল থেকেই বদলাতে হয়।
 enum KeyboardSettings {
 
-    // MARK: - App Group রিজলিউশন
+    // MARK: - Storage (শুধু UserDefaults.standard)
 
-    /// project.yml-এর entitlements-এ যে আইডি দেওয়া আছে (প্রথম অগ্রাধিকার)
+    /// পুরোনো কোডের সাথে compile-সামঞ্জস্যের জন্য রাখা; এটি আর কোথাও ব্যবহৃত গ্রুপ নয়, শুধু একটি নাম।
     static let defaultGroupID = "group.com.sweet.customkeyboard"
 
     struct StorageResolution {
-        /// যে গ্রুপটি সত্যিই কাজ করছে (nil মানে কোনোটাই নয়)
+        /// সবসময় nil — কোনো App Group ব্যবহার হয় না
         let groupID: String?
-        /// যে গ্রুপগুলো যাচাই করা হয়েছে (ক্রমানুসারে)
+        /// সবসময় খালি
         let candidates: [String]
-        /// embedded.mobileprovision পাওয়া গেছে কি না
+        /// provisioning profile আর পড়া হয় না
         let profileFound: Bool
-        /// provisioning profile-এ অনুমোদিত App Group তালিকা
+        /// সবসময় খালি
         let profileGroups: [String]
     }
 
-    static let storage: StorageResolution = resolveStorage()
+    static let storage = StorageResolution(groupID: nil, candidates: [], profileFound: false, profileGroups: [])
 
-    /// সম্পূর্ণ কাজ করা গ্রুপ আইডি; না থাকলে ডিফল্ট নাম (কাজে লাগবে না, শুধু তথ্যের জন্য)
+    /// শুধু তথ্যের জন্য (compile-সামঞ্জস্য); এই নামে কোনো suite খোলা হয় না
     static var suiteName: String {
-        return storage.groupID ?? defaultGroupID
+        return defaultGroupID
     }
 
-    /// App Group সত্যিই কাজ করছে কি না
+    /// App Group কখনোই ব্যবহার হয় না
     static var appGroupAvailable: Bool {
-        return storage.groupID != nil
+        return false
     }
 
-    /// শেয়ার্ড ফাইল ফোল্ডার (স্টিকার ইত্যাদি); App Group না থাকলে nil
+    /// শেয়ার্ড ফাইল ফোল্ডার নেই (App Group নেই)
     static var sharedContainerURL: URL? {
-        guard let id = storage.groupID else { return nil }
-        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id)
+        return nil
     }
 
-    /// সব সেটিংস এখান থেকে পড়া/লেখা হয়। শেয়ার্ড গ্রুপ না পেলে UserDefaults.standard (ক্র্যাশ হয় না)
-    static let defaults: UserDefaults = {
-        if let id = storage.groupID, let shared = UserDefaults(suiteName: id) {
-            return shared
-        }
-        return UserDefaults.standard
-    }()
+    /// সব সেটিংস এখান থেকে পড়া/লেখা হয় — কঠোরভাবে UserDefaults.standard
+    static let defaults: UserDefaults = UserDefaults.standard
 
     /// অ্যাপ ও কিবোর্ডের ডায়াগনস্টিক আউটপুট
     static var diagnosticSummary: String {
-        var lines: [String] = []
-        lines.append("ব্যবহৃত গ্রুপ: \(storage.groupID ?? "কোনোটাই কাজ করছে না (লোকাল মোড)")")
-        lines.append("Provisioning profile: \(storage.profileFound ? "পাওয়া গেছে" : "পাওয়া যায়নি")")
-        if storage.profileGroups.isEmpty {
-            lines.append("Profile-এর App Group: (কোনোটাই নেই)")
-        } else {
-            lines.append("Profile-এর App Group: " + storage.profileGroups.joined(separator: ", "))
-        }
-        lines.append("যাচাই করা গ্রুপ: " + storage.candidates.joined(separator: ", "))
-        return lines.joined(separator: "\n")
-    }
-
-    private static func resolveStorage() -> StorageResolution {
-        let profile = embeddedProfileInfo()
-
-        var candidates: [String] = []
-        func addCandidate(_ id: String) {
-            if !id.isEmpty && !candidates.contains(id) {
-                candidates.append(id)
-            }
-        }
-        addCandidate(defaultGroupID)
-        for id in profile.groups {
-            addCandidate(id)
-        }
-
-        var chosen: String? = nil
-        for id in candidates {
-            if FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id) != nil {
-                chosen = id
-                break
-            }
-        }
-
-        return StorageResolution(
-            groupID: chosen,
-            candidates: candidates,
-            profileFound: profile.found,
-            profileGroups: profile.groups
-        )
-    }
-
-    /// সাইন করা IPA-তে থাকা embedded.mobileprovision থেকে App Group তালিকা পড়ে।
-    /// (Host App ও Keyboard Extension দুটোর ভেতরেই নিজের bundle-এর প্রোফাইল থাকার কথা)
-    private static func embeddedProfileInfo() -> (found: Bool, groups: [String]) {
-        guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
-              let data = try? Data(contentsOf: url) else {
-            return (false, [])
-        }
-        guard let start = data.range(of: Data("<?xml".utf8)),
-              let end = data.range(of: Data("</plist>".utf8), options: [], in: start.upperBound..<data.endIndex) else {
-            return (true, [])
-        }
-        let xml = data.subdata(in: start.lowerBound..<end.upperBound)
-        guard let plist = (try? PropertyListSerialization.propertyList(from: xml, options: [], format: nil)) as? [String: Any],
-              let entitlements = plist["Entitlements"] as? [String: Any],
-              let groups = entitlements["com.apple.security.application-groups"] as? [String] else {
-            return (true, [])
-        }
-        return (true, groups.filter { !$0.contains("*") })
+        return "স্টোরেজ: UserDefaults.standard (App Group ব্যবহৃত হয় না)"
     }
 
     // MARK: - Keys
@@ -306,7 +242,7 @@ enum KeyboardSettings {
 
     // MARK: - Diagnostics
 
-    /// কিবোর্ড এক্সটেনশন যতবার চালু হয়, এই সময় লিখে রাখে; Host App দেখে বুঝতে পারে App Group সত্যিই শেয়ার হচ্ছে কি না।
+    /// কিবোর্ড এক্সটেনশন যতবার চালু হয়, এই সময় লিখে রাখে (নিজের লোকাল স্টোরেজে)। App Group না থাকায় Host App এটা দেখতে পায় না।
     static func touchHeartbeat() {
         defaults.set(Date().timeIntervalSince1970, forKey: Key.heartbeat.rawValue)
     }
