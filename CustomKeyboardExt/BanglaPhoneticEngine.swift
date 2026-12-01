@@ -1,7 +1,7 @@
 import Foundation
 
 /// Avro-style English → Bangla phonetic engine (Sweetkey)
-/// - Case-sensitive Avro rules (T, D, N, O, I, U, S, R ...)
+/// - ডিফল্টভাবে case-insensitive: শব্দের প্রথম অক্ষর বা পুরো-বড়-হাতের শব্দ ছোট হাতের ধরা হয় (T = t)
 /// - স্বরবর্ণ/কার, ব্যঞ্জনবর্ণ, যুক্তাক্ষর, হসন্ত, রেফ, য-ফলা, ব-ফলা, র-ফলা
 /// - সাধারণ শব্দের জন্য স্মার্ট অভিধান
 final class BanglaPhoneticEngine {
@@ -12,6 +12,28 @@ final class BanglaPhoneticEngine {
     var convertDigits = true
 
     private var customWords: [String: String] = [:]
+
+    // MARK: - Case folding
+
+    /// true করলে পুরো ইনপুট সবখানে ছোট হাতের ধরা হয় (মাঝখানের বড় হাতের অক্ষরও ছোট হয়ে যায়)।
+    /// তখন ট ঠ ড ঢ ণ ষ ঊ ঈ ঔ ঐ ঙ ঞ ৎ বড় হাতের অক্ষর দিয়ে আর লেখা যাবে না।
+    /// false (ডিফল্ট): শুধু শব্দের প্রথম অক্ষর (Shift একবার চাপলে) এবং পুরো-বড়-হাতের শব্দ (Caps) ছোট হাতের ধরা হয়;
+    /// শব্দের মাঝখানে ইচ্ছাকৃত বড় হাতের অক্ষর (যেমন paTa) Avro নিয়মেই থাকে।
+    static let strictCaseFold = false
+
+    /// কিবোর্ড ও ইঞ্জিন দুটোই এটা ব্যবহার করে, যাতে `Tumi` আর `tumi` একই ফল দেয়
+    static func foldCase(_ input: String) -> String {
+        if strictCaseFold { return input.lowercased() }
+        let letters = input.filter { $0.isLetter }
+        guard !letters.isEmpty else { return input }
+        // Caps: সব অক্ষর বড় হাতের (একাধিক অক্ষর) -> পুরোটা ছোট
+        if letters.count > 1 && letters.allSatisfy({ $0.isUppercase }) {
+            return input.lowercased()
+        }
+        // Shift একবার: শুধু প্রথম অক্ষর বড় হাতের -> ছোট
+        guard let first = input.first, first.isUppercase else { return input }
+        return String(first).lowercased() + String(input.dropFirst())
+    }
 
     // MARK: - Public API
 
@@ -55,13 +77,15 @@ final class BanglaPhoneticEngine {
 
     // MARK: - Core
 
-    private func phoneticConvert(_ input: String) -> String {
-        guard !input.isEmpty else { return input }
+    private func phoneticConvert(_ raw: String) -> String {
+        guard !raw.isEmpty else { return raw }
+        // case-insensitive: Tumi/TUMI -> tumi (শুধু শব্দের মাঝের ইচ্ছাকৃত বড় হাতের অক্ষর বাদে)
+        let input = BanglaPhoneticEngine.foldCase(raw)
         if let word = dictionaryLookup(input) { return word }
         return postProcess(transliterate(input))
     }
 
-    /// পুরো ছোট হাতের বা শুধু প্রথম অক্ষর বড় হাতের শব্দ অভিধানে খোঁজা হয়।
+    /// পুরো ছোট হাতের (ফোল্ড করার পর) শব্দ অভিধানে খোঁজা হয়।
     /// মাঝখানে ইচ্ছাকৃত বড় হাতের অক্ষর (যেমন tOmar, OI) থাকলে অভিধান বাদ, Avro rule চলবে।
     private func dictionaryLookup(_ input: String) -> String? {
         let tail = String(input.dropFirst())
