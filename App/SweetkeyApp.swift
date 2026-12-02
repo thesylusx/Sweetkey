@@ -7,6 +7,7 @@ struct SweetkeyApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .tint(Color(red: 0.58, green: 0.31, blue: 0.96))
                 .onOpenURL { url in
                     handleURL(url)
                 }
