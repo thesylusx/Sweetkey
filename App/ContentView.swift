@@ -41,26 +41,39 @@ struct ContentView: View {
     // MARK: - অবস্থা
     @State private var showResetConfirm = false
     @State private var showVoice = false
-    @State private var groupAvailable = KeyboardSettings.appGroupAvailable
-    @State private var lastKeyboardSeen: Date? = KeyboardSettings.lastHeartbeat
     @State private var learnedCount = 0
     @State private var pinnedCount = 0
+    @State private var testText = ""
+
+    private let purple = Color(red: 0.58, green: 0.31, blue: 0.96)
+    private let pink = Color(red: 1.0, green: 0.36, blue: 0.55)
+    private let blue = Color(red: 0.24, green: 0.46, blue: 1.0)
 
     var body: some View {
         NavigationStack {
-            Form {
-                setupSection
-                appearanceSection
-                layoutSection
-                typingSection
-                feedbackSection
-                dictionarySection
-                aiSection
-                toolsSection
-                diagnosticsSection
-                resetSection
+            ScrollView {
+                VStack(spacing: 22) {
+                    heroHeader
+                    infoBanner
+                    setupCard
+                    testCard
+                    appearanceCard
+                    layoutCard
+                    typingCard
+                    feedbackCard
+                    dictionaryCard
+                    aiCard
+                    toolsCard
+                    resetButton
+                    footerNote
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 32)
             }
-            .navigationTitle("Sweetkey Settings")
+            .background(Color(.systemGroupedBackground).ignoresSafeArea())
+            .navigationTitle("Sweetkey")
+            .navigationBarTitleDisplayMode(.inline)
             .onAppear { refreshStatus() }
             .sheet(isPresented: $showVoice) { VoiceInputView() }
             .confirmationDialog("সব সেটিংস ডিফল্টে ফেরাবেন?", isPresented: $showResetConfirm, titleVisibility: .visible) {
@@ -72,213 +85,465 @@ struct ContentView: View {
                 Text("থিম, উচ্চতা, টগল ও ফিডব্যাক ডিফল্ট হবে। API key, পিন করা টেক্সট ও শেখা শব্দ থাকবে।")
             }
         }
+        .tint(purple)
     }
 
-    // MARK: - সেকশন ১: সেটআপ
+    // MARK: - হিরো হেডার
 
-    private var setupSection: some View {
-        Section {
-            Text("Settings > General > Keyboard > Keyboards > Add New Keyboard > Sweetkey")
-            Text("Settings > General > Keyboard > Keyboards > Sweetkey > Allow Full Access চালু করুন")
-                .foregroundColor(.red)
-        } header: {
-            Text("কিবোর্ড সেটআপ")
-        } footer: {
-            Text("Full Access ছাড়া হ্যাপটিক, AI, GIF, ক্লিপবোর্ড ও স্টিকার কপি কাজ করে না।")
+    private var heroHeader: some View {
+        ZStack(alignment: .topLeading) {
+            LinearGradient(colors: [pink, purple, blue], startPoint: .topLeading, endPoint: .bottomTrailing)
+            Circle()
+                .fill(Color.white.opacity(0.14))
+                .frame(width: 190, height: 190)
+                .offset(x: 200, y: -70)
+            Circle()
+                .fill(Color.white.opacity(0.10))
+                .frame(width: 120, height: 120)
+                .offset(x: -40, y: 120)
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 14) {
+                    Image(systemName: "keyboard.fill")
+                        .font(.system(size: 28, weight: .bold))
+                        .foregroundColor(purple)
+                        .frame(width: 60, height: 60)
+                        .background(Color.white)
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .shadow(color: Color.black.opacity(0.2), radius: 8, x: 0, y: 4)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Sweetkey")
+                            .font(.system(size: 30, weight: .heavy, design: .rounded))
+                            .foregroundColor(Color.white)
+                        Text("স্মার্ট বাংলা ফোনেটিক কিবোর্ড")
+                            .font(.subheadline)
+                            .foregroundColor(Color.white.opacity(0.92))
+                    }
+                }
+                HStack(spacing: 8) {
+                    heroChip("Avro Phonetic", icon: "textformat.abc")
+                    heroChip("AI", icon: "sparkles")
+                    heroChip("GIF", icon: "photo.on.rectangle")
+                }
+            }
+            .padding(20)
+        }
+        .frame(maxWidth: .infinity, minHeight: 170, alignment: .topLeading)
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .shadow(color: purple.opacity(0.35), radius: 14, x: 0, y: 8)
+    }
+
+    private func heroChip(_ text: String, icon: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon).font(.caption2)
+            Text(text).font(.caption.weight(.semibold))
+        }
+        .foregroundColor(Color.white)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color.white.opacity(0.22))
+        .clipShape(Capsule())
+    }
+
+    // MARK: - তথ্য ব্যানার
+
+    private var infoBanner: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "info.circle.fill")
+                .font(.title3)
+                .foregroundColor(Color.orange)
+            Text("এই অ্যাপের সেটিংস কিবোর্ডে পৌঁছায় না। কিবোর্ড কাস্টমাইজ করতে কিবোর্ডের ভেতরে ⚙️ বাটন চাপুন। এখানের সেটিংস প্রিভিউ ও Voice Input-এর জন্য।")
+                .font(.footnote)
+                .foregroundColor(Color.primary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.14))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    // MARK: - সেটআপ
+
+    private var setupCard: some View {
+        SectionCard(title: "কিবোর্ড সেটআপ", footer: "Full Access ছাড়া হ্যাপটিক, AI, GIF, ক্লিপবোর্ড ও স্টিকার কপি কাজ করে না।") {
+            StepRow(number: 1, color: blue, title: "Keyboard যোগ করুন", detail: "Settings > General > Keyboard > Keyboards > Add New Keyboard > Sweetkey")
+            Divider()
+            StepRow(number: 2, color: pink, title: "Full Access চালু করুন", detail: "Settings > General > Keyboard > Keyboards > Sweetkey > Allow Full Access")
+            Button {
+                openSystemSettings()
+            } label: {
+                Label("Settings খুলুন", systemImage: "gearshape.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .foregroundColor(Color.white)
+                    .background(LinearGradient(colors: [purple, blue], startPoint: .leading, endPoint: .trailing))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            .buttonStyle(.plain)
         }
     }
 
-    // MARK: - সেকশন ২: থিম
+    // MARK: - লাইভ টেস্ট
 
-    private var appearanceSection: some View {
-        Section {
+    private var testCard: some View {
+        SectionCard(title: "কিবোর্ড পরীক্ষা", footer: "কিবোর্ড যোগ করার পর 🌐 চেপে Sweetkey বেছে এখানে টাইপ করে দেখুন।") {
+            HStack(alignment: .top, spacing: 12) {
+                IconBadge(systemName: "pencil.and.outline", color: Color.teal)
+                TextField("এখানে চেপে টাইপ করুন…", text: $testText, axis: .vertical)
+                    .lineLimit(2...5)
+            }
+            .padding(12)
+            .background(Color(.tertiarySystemFill))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+    }
+
+    // MARK: - থিম
+
+    private var appearanceCard: some View {
+        SectionCard(title: "থিম") {
             NavigationLink {
                 ThemePickerView()
             } label: {
-                HStack {
+                HStack(spacing: 12) {
+                    IconBadge(systemName: "paintpalette.fill", color: pink)
                     Text("থিম নির্বাচন করুন")
+                        .foregroundColor(Color.primary)
                     Spacer()
                     Text(KeyboardTheme.theme(forID: selectedTheme).displayName)
-                        .foregroundColor(.secondary)
+                        .foregroundColor(Color.secondary)
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundColor(Color(.tertiaryLabel))
                 }
             }
-        } header: {
-            Text("🎨 থিম")
+            .buttonStyle(.plain)
         }
     }
 
-    // MARK: - সেকশন ৩: লেআউট
+    // MARK: - লেআউট
 
-    private var layoutSection: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("কিবোর্ডের উচ্চতা")
-                    Spacer()
-                    Text("\(Int((heightScale * 100).rounded()))%")
-                        .foregroundColor(.secondary)
-                }
-                Slider(value: $heightScale, in: 0.8...1.2, step: 0.01)
-                HStack {
-                    Text("80%")
-                    Spacer()
-                    Button("১০০%") { heightScale = 1.0 }
-                        .buttonStyle(.borderless)
-                    Spacer()
-                    Text("120%")
-                }
-                .font(.caption)
-                .foregroundColor(.secondary)
+    private var layoutCard: some View {
+        SectionCard(title: "লেআউট", footer: "পরিবর্তন কিবোর্ড পরেরবার খুললে (বা অ্যাপ বদলালে) প্রয়োগ হয়।") {
+            SliderRow(icon: "arrow.up.and.down.square.fill", color: blue, title: "কিবোর্ডের উচ্চতা",
+                      valueText: "\(Int((heightScale * 100).rounded()))%",
+                      value: $heightScale, range: 0.8...1.2, step: 0.01)
+            HStack {
+                Text("80%")
+                Spacer()
+                Button("১০০%") { heightScale = 1.0 }
+                    .buttonStyle(.borderless)
+                Spacer()
+                Text("120%")
             }
-            Toggle("নাম্বার রো দেখান (১-০)", isOn: $showNumberRow)
-            Toggle("ইমোজি বাটন লুকান", isOn: $hideEmojiButton)
-        } header: {
-            Text("📐 লেআউট")
-        } footer: {
-            Text("পরিবর্তন কিবোর্ড পরেরবার খুললে (বা অ্যাপ বদলালে) প্রয়োগ হয়।")
+            .font(.caption)
+            .foregroundColor(Color.secondary)
+            Divider()
+            ToggleRow(icon: "number.square.fill", color: Color.indigo, title: "নাম্বার রো দেখান (১-০)", isOn: $showNumberRow)
+            Divider()
+            ToggleRow(icon: "face.smiling.fill", color: Color.yellow, title: "ইমোজি বাটন লুকান", isOn: $hideEmojiButton)
         }
     }
 
-    // MARK: - সেকশন ৪: টাইপিং
+    // MARK: - টাইপিং
 
-    private var typingSection: some View {
-        Section {
-            Toggle("অটো ক্যাপিটালাইজেশন (English)", isOn: $autoCapitalization)
-            Toggle("কুইক ব্যাকস্পেস", isOn: $quickBackspace)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("কী লং-প্রেস ডিলে")
-                    Spacer()
-                    Text(String(format: "%.2f সে.", longPressDelay))
-                        .foregroundColor(.secondary)
-                }
-                Slider(value: $longPressDelay, in: 0.15...1.0, step: 0.05)
-            }
-            Toggle("কী প্রিভিউ দেখান", isOn: $showKeyPreview)
-            Toggle("পপআপ কী লুকান", isOn: $hidePopupKeys)
-        } header: {
-            Text("⌨️ টাইপিং")
-        } footer: {
-            Text("কুইক ব্যাকস্পেস: ⌫ চেপে ধরলে এক শব্দ করে মোছে (বন্ধ থাকলে এক অক্ষর করে)। লং-প্রেস: কী চেপে ধরলে তার ছোট হিন্ট-অক্ষর (যেমন q চেপে ধরলে ১) বসে। \"পপআপ কী লুকান\" চালু থাকলে কী প্রিভিউ ও হিন্ট-অক্ষর কিছুই দেখায় না।")
+    private var typingCard: some View {
+        SectionCard(title: "টাইপিং", footer: "কুইক ব্যাকস্পেস: ⌫ চেপে ধরলে এক শব্দ করে মোছে (বন্ধ থাকলে এক অক্ষর করে)। লং-প্রেস: কী চেপে ধরলে তার ছোট হিন্ট-অক্ষর (যেমন q চেপে ধরলে ১) বসে। \"পপআপ কী লুকান\" চালু থাকলে কী প্রিভিউ ও হিন্ট-অক্ষর কিছুই দেখায় না।") {
+            ToggleRow(icon: "textformat.size", color: Color.green, title: "অটো ক্যাপিটালাইজেশন (English)", isOn: $autoCapitalization)
+            Divider()
+            ToggleRow(icon: "delete.left.fill", color: Color.red, title: "কুইক ব্যাকস্পেস", isOn: $quickBackspace)
+            Divider()
+            SliderRow(icon: "hand.tap.fill", color: Color.orange, title: "কী লং-প্রেস ডিলে",
+                      valueText: String(format: "%.2f সে.", longPressDelay),
+                      value: $longPressDelay, range: 0.15...1.0, step: 0.05)
+            Divider()
+            ToggleRow(icon: "eye.fill", color: Color.cyan, title: "কী প্রিভিউ দেখান", isOn: $showKeyPreview)
+            Divider()
+            ToggleRow(icon: "eye.slash.fill", color: Color.gray, title: "পপআপ কী লুকান", isOn: $hidePopupKeys)
         }
     }
 
-    // MARK: - সেকশন ৫: ফিডব্যাক
+    // MARK: - ফিডব্যাক
 
-    private var feedbackSection: some View {
-        Section {
-            Toggle("হ্যাপটিক ফিডব্যাক চালু", isOn: $haptics)
-            Toggle("কিপ্রেস সাউন্ড", isOn: $sound)
-        } header: {
-            Text("⚙️ ফিডব্যাক")
+    private var feedbackCard: some View {
+        SectionCard(title: "ফিডব্যাক") {
+            ToggleRow(icon: "waveform", color: pink, title: "হ্যাপটিক ফিডব্যাক চালু", isOn: $haptics)
+            Divider()
+            ToggleRow(icon: "speaker.wave.2.fill", color: purple, title: "কিপ্রেস সাউন্ড", isOn: $sound)
         }
     }
 
-    // MARK: - সেকশন ৬: ডিকশনারি ও পিন
+    // MARK: - ডিকশনারি
 
-    private var dictionarySection: some View {
-        Section {
+    private var dictionaryCard: some View {
+        SectionCard(title: "ডিকশনারি") {
             NavigationLink {
                 DictionaryManagerView()
             } label: {
-                HStack {
-                    Label("শেখা শব্দ ও পিন করা টেক্সট", systemImage: "book.closed")
+                HStack(spacing: 12) {
+                    IconBadge(systemName: "book.closed.fill", color: Color.brown)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("শেখা শব্দ ও পিন করা টেক্সট")
+                            .foregroundColor(Color.primary)
+                        Text("\(learnedCount) শব্দ · \(pinnedCount) পিন")
+                            .font(.caption)
+                            .foregroundColor(Color.secondary)
+                    }
                     Spacer()
-                    Text("\(learnedCount) শব্দ · \(pinnedCount) পিন")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundColor(Color(.tertiaryLabel))
                 }
             }
-        } header: {
-            Text("📖 ডিকশনারি")
+            .buttonStyle(.plain)
         }
     }
 
-    // MARK: - সেকশন ৭: AI ও GIF
+    // MARK: - AI ও GIF
 
-    private var aiSection: some View {
-        Section {
-            SecureField("Gemini API Key", text: $geminiKey)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled(true)
-            TextField("Gemini মডেল", text: $geminiModel)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled(true)
-            Link("Gemini API Key নিন (Google AI Studio)", destination: URL(string: "https://aistudio.google.com/apikey")!)
-            SecureField("GIPHY API Key", text: $giphyKey)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled(true)
-            Link("GIPHY API Key নিন (developers.giphy.com)", destination: URL(string: "https://developers.giphy.com/")!)
-        } header: {
-            Text("✨ AI ও GIF কী")
-        } footer: {
-            Text("মডেলের ডিফল্ট gemini-flash-latest (সবসময় সর্বশেষ Flash)। Google Tenor API ৩০ জুন ২০২৬-এ বন্ধ হয়ে গেছে, তাই GIF এখন GIPHY দিয়ে চলে। key গুলো শুধু এই ফোনের App Group-এ থাকে, GitHub-এ যায় না।")
+    private var aiCard: some View {
+        SectionCard(title: "AI ও GIF কী", footer: "মডেলের ডিফল্ট gemini-flash-latest (সবসময় সর্বশেষ Flash)। Google Tenor API ৩০ জুন ২০২৬-এ বন্ধ হয়ে গেছে, তাই GIF এখন GIPHY দিয়ে চলে। এই অ্যাপের key Voice Input-এর AI ঠিক করায় ব্যবহার হয়; কিবোর্ডের ভেতরের AI/GIF-এর key কিবোর্ডের ⚙️ প্যানেলে আলাদা দিতে হবে।") {
+            KeyFieldRow(icon: "sparkles", color: purple, placeholder: "Gemini API Key", isSecure: true, text: $geminiKey)
+            KeyFieldRow(icon: "cpu.fill", color: blue, placeholder: "Gemini মডেল", isSecure: false, text: $geminiModel)
+            Link(destination: URL(string: "https://aistudio.google.com/apikey")!) {
+                LinkLabel(text: "Gemini API Key নিন (Google AI Studio)")
+            }
+            Divider()
+            KeyFieldRow(icon: "photo.stack.fill", color: pink, placeholder: "GIPHY API Key", isSecure: true, text: $giphyKey)
+            Link(destination: URL(string: "https://developers.giphy.com/")!) {
+                LinkLabel(text: "GIPHY API Key নিন (developers.giphy.com)")
+            }
         }
     }
 
-    // MARK: - সেকশন ৮: টুলস
+    // MARK: - টুলস
 
-    private var toolsSection: some View {
-        Section {
-            NavigationLink("Sticker Maker 🏷️") {
+    private var toolsCard: some View {
+        SectionCard(title: "অ্যাডভান্সড টুলস") {
+            NavigationLink {
                 StickerMakerView()
+            } label: {
+                HStack(spacing: 12) {
+                    IconBadge(systemName: "face.dashed.fill", color: Color.orange)
+                    Text("Sticker Maker")
+                        .foregroundColor(Color.primary)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundColor(Color(.tertiaryLabel))
+                }
             }
-            Button("Voice Input 🎙️") {
+            .buttonStyle(.plain)
+            Divider()
+            Button {
                 showVoice = true
+            } label: {
+                HStack(spacing: 12) {
+                    IconBadge(systemName: "mic.fill", color: Color.red)
+                    Text("Voice Input")
+                        .foregroundColor(Color.primary)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundColor(Color(.tertiaryLabel))
+                }
             }
-        } header: {
-            Text("✨ অ্যাডভান্সড টুলস")
+            .buttonStyle(.plain)
         }
     }
 
-    // MARK: - সেকশন ৯: ডায়াগনস্টিক
+    // MARK: - রিসেট ও ফুটার
 
-    private var diagnosticsSection: some View {
-        Section {
-            HStack {
-                Text("App Group")
-                Spacer()
-                Text(groupAvailable ? "✅ সচল" : "⚠️ পাওয়া যায়নি")
-                    .foregroundColor(groupAvailable ? Color.green : Color.red)
-            }
-            HStack {
-                Text("কিবোর্ড শেষবার সংযুক্ত")
-                Spacer()
-                Text(lastSeenText)
-                    .foregroundColor(.secondary)
-            }
-            Button("আবার যাচাই করুন") { refreshStatus() }
-        } header: {
-            Text("🩺 ডায়াগনস্টিক")
-        } footer: {
-            Text("\"কিবোর্ড শেষবার সংযুক্ত\" ফাঁকা থাকলে সেটিংস কিবোর্ডে পৌঁছাচ্ছে না: IPA সাইন করার সময় App Group (group.com.sweet.customkeyboard) বাদ পড়ছে কি না দেখুন। কিবোর্ড একবার খুলে এখানে ফিরে \"আবার যাচাই করুন\" চাপুন।")
+    private var resetButton: some View {
+        Button {
+            showResetConfirm = true
+        } label: {
+            Label("সব সেটিংস ডিফল্টে ফেরান", systemImage: "arrow.counterclockwise")
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .foregroundColor(Color.red)
+                .background(Color.red.opacity(0.12))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
+        .buttonStyle(.plain)
     }
 
-    private var lastSeenText: String {
-        guard let date = lastKeyboardSeen else { return "এখনো না" }
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .short
-        return formatter.localizedString(for: date, relativeTo: Date())
-    }
-
-    // MARK: - সেকশন ১০: রিসেট
-
-    private var resetSection: some View {
-        Section {
-            Button("সব সেটিংস ডিফল্টে ফেরান", role: .destructive) {
-                showResetConfirm = true
-            }
-        }
+    private var footerNote: some View {
+        Text("Sweetkey · Made with ❤️")
+            .font(.caption)
+            .foregroundColor(Color.secondary)
     }
 
     // MARK: - সহায়ক
 
+    private func openSystemSettings() {
+        if let url = URL(string: UIApplication.openSettingsURLString) {
+            UIApplication.shared.open(url)
+        }
+    }
+
     private func refreshStatus() {
-        groupAvailable = KeyboardSettings.appGroupAvailable
-        lastKeyboardSeen = KeyboardSettings.lastHeartbeat
         let stored = LearnedWordsStore.load()
         learnedCount = stored.bangla.count + stored.english.count
         pinnedCount = KeyboardSettings.pinnedTexts.count
+    }
+}
+
+// MARK: - পুনর্ব্যবহারযোগ্য UI কম্পোনেন্ট
+
+private struct IconBadge: View {
+    let systemName: String
+    let color: Color
+
+    var body: some View {
+        Image(systemName: systemName)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundColor(Color.white)
+            .frame(width: 30, height: 30)
+            .background(LinearGradient(colors: [color.opacity(0.8), color], startPoint: .top, endPoint: .bottom))
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+}
+
+private struct SectionCard<Content: View>: View {
+    let title: String
+    let footer: String?
+    let content: Content
+
+    init(title: String, footer: String? = nil, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.footer = footer
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.footnote.weight(.semibold))
+                .foregroundColor(Color.secondary)
+                .padding(.horizontal, 6)
+            VStack(alignment: .leading, spacing: 14) {
+                content
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(.secondarySystemGroupedBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            if let footer = footer {
+                Text(footer)
+                    .font(.caption)
+                    .foregroundColor(Color.secondary)
+                    .padding(.horizontal, 6)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+private struct ToggleRow: View {
+    let icon: String
+    let color: Color
+    let title: String
+    @Binding var isOn: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            IconBadge(systemName: icon, color: color)
+            Text(title)
+            Spacer(minLength: 8)
+            Toggle("", isOn: $isOn)
+                .labelsHidden()
+        }
+    }
+}
+
+private struct SliderRow: View {
+    let icon: String
+    let color: Color
+    let title: String
+    let valueText: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 12) {
+                IconBadge(systemName: icon, color: color)
+                Text(title)
+                Spacer()
+                Text(valueText)
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundColor(Color.secondary)
+            }
+            Slider(value: $value, in: range, step: step)
+                .tint(color)
+        }
+    }
+}
+
+private struct StepRow: View {
+    let number: Int
+    let color: Color
+    let title: String
+    let detail: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text("\(number)")
+                .font(.subheadline.weight(.bold))
+                .foregroundColor(Color.white)
+                .frame(width: 28, height: 28)
+                .background(color)
+                .clipShape(Circle())
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.subheadline.weight(.semibold))
+                Text(detail)
+                    .font(.caption)
+                    .foregroundColor(Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+private struct KeyFieldRow: View {
+    let icon: String
+    let color: Color
+    let placeholder: String
+    let isSecure: Bool
+    @Binding var text: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            IconBadge(systemName: icon, color: color)
+            Group {
+                if isSecure {
+                    SecureField(placeholder, text: $text)
+                } else {
+                    TextField(placeholder, text: $text)
+                }
+            }
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled(true)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(Color(.tertiarySystemFill))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+private struct LinkLabel: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "arrow.up.right.square")
+            Text(text)
+        }
+        .font(.footnote.weight(.medium))
     }
 }
