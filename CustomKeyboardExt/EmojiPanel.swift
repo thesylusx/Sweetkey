@@ -10,13 +10,17 @@ protocol EmojiPanelDelegate: AnyObject {
 final class EmojiPanel: UIView {
     weak var delegate: EmojiPanelDelegate?
     
-    // ক্যাটাগরি অনুযায়ী ইমোজি
-    private let categories: [(id: String, emojis: [String])] = [
-        ("Faces", ["😀","😃","😄","😁","😆","😅","🤣","😂","🙂","🙃","😉","😊","😇","🥰","😍","🤩","😘","😗","😚","😙","😋","😛","😜","🤪","😝","🤑","🤗","🤭","🤫","🤔","🤐","🤨","😐","😑","😶","😏","😒","🙄","😬","🤥","😌","😔","😪","🤤","😴","😷","🤒","🤕","🤢","🤮","🤧","🥵","🥶","🥴","😵","🤯","🤠","🥳","😎","🤓","🧐","😕","😟","🙁","😮","😯","😲","😳","🥺","😦","😧","😨","😰","😥","😢","😭","😱","😖","😣","😞","😓","😩","😫","🥱","😤","😡","😠","🤬","😈","👿","💀","💩"]),
-        ("Hearts", ["❤️","🧡","💛","💚","💙","💜","🖤","🤍","🤎","💔","❣️","💕","💞","💓","💗","💖","💘","💝","💟","♥️","💌","💋"]),
-        ("Gestures", ["👍","👎","👌","✌️","🤞","🤟","🤘","🤙","👈","👉","👆","👇","☝️","✋","🤚","🖐️","🖖","👋","🤝","🙏","💪","🦾","🦵","🦶","👂","🦻","👃","🧠","🦷","👀","👁️","👅","👄","🙌","👏","👐","🤲"]),
-        ("Objects", ["🎉","🎊","🎈","🎁","🔥","⭐","🌟","✨","💫","⚡","💥","💯","🎯","🏆","🥇","🥈","🥉","⚽","🏀","🎮","🎲","🎵","🎶","🎤","🎧","📱","💻","⌨️","🖥️","🖨️","📷","📹","🎥","📺","📻","⏰","⌚","📅","📆","📌","📎","✂️","🔒","🔓","🔑","💡","🔦","🕯️","🛒","🛍️","🎂","🍰","🍕","🍔","🍟","🍦","☕","🍵","🍺","🍷"]),
-        ("Symbols", ["✅","❌","⚠️","❗","❓","‼️","⁉️","♻️","✳️","❇️","©️","®️","™️","🔴","🟠","🟡","🟢","🔵","🟣","⚫","⚪","🟤","🔶","🔷","🔸","🔹","🔺","🔻","▪️","▫️","◾","◽","⬛","⬜","🔈","🔉","🔊","🔇","📢","📣","🔔","🔕"])
+    // ক্যাটাগরি অনুযায়ী ইমোজি (icon = ট্যাবে দেখানো প্রতীক)
+    private let categories: [(id: String, icon: String, emojis: [String])] = [
+        ("Faces", "😀", ["😀","😃","😄","😁","😆","😅","🤣","😂","🙂","🙃","😉","😊","😇","🥰","😍","🤩","😘","😗","😚","😙","😋","😛","😜","🤪","😝","🤑","🤗","🤭","🤫","🤔","🤐","🤨","😐","😑","😶","😏","😒","🙄","😬","🤥","😌","😔","😪","🤤","😴","😷","🤒","🤕","🤢","🤮","🤧","🥵","🥶","🥴","😵","🤯","🤠","🥳","😎","🤓","🧐","😕","😟","🙁","😮","😯","😲","😳","🥺","😦","😧","😨","😰","😥","😢","😭","😱","😖","😣","😞","😓","😩","😫","🥱","😤","😡","😠","🤬","😈","👿","💀","💩","🥲","🤡","👹","👺","👻","👽","👾","🤖","🎃","😺","😸","😹","😻","😼","😽","🙀","😿","😾","🙈","🙉","🙊"]),
+        ("Hearts", "❤️", ["❤️","🧡","💛","💚","💙","💜","🖤","🤍","🤎","💔","❣️","💕","💞","💓","💗","💖","💘","💝","💟","♥️","💌","💋","💑","💏","💢","💦","💨","💤","💬","💭","🗯️","🕊️","🌹","🥀","🌸","💐","🌷","🌺","🌻","🌼"]),
+        ("People", "👍", ["👍","👎","👌","✌️","🤞","🤟","🤘","🤙","👈","👉","👆","👇","☝️","✋","🤚","🖐️","🖖","👋","🤝","🙏","💪","🦾","🦵","🦶","👂","🦻","👃","🧠","🦷","👀","👁️","👅","👄","🙌","👏","👐","🤲","🤌","🤏","🖕","✍️","🤳","💅","👶","👦","👧","👨","👩","👴","👵","🧔","👮","👷","🤴","👸","🦸","🦹","🧙","🧚","💃","🕺","🙋","🤷","🤦","🙇","🚶","🏃"]),
+        ("Animals", "🐶", ["🐶","🐱","🐭","🐹","🐰","🦊","🐻","🐼","🐨","🐯","🦁","🐮","🐷","🐸","🐵","🐔","🐧","🐦","🐤","🦆","🦅","🦉","🦇","🐺","🐗","🐴","🦄","🐝","🐛","🦋","🐌","🐞","🐜","🕷️","🐢","🐍","🦎","🐙","🦑","🦀","🐠","🐟","🐬","🐳","🐋","🦈","🐊","🐅","🐆","🦓","🦍","🐘","🦏","🐪","🐫","🦒","🐃","🐄","🐎","🐖","🐏","🐑","🐐","🦌","🐕","🐩","🐈","🐓","🦃","🐇","🐿️","🦔","🌲","🌳","🌴","🌵","🌾","🌿","☘️","🍀","🍁","🍂","🍃","🌱"]),
+        ("Food", "🍔", ["🍎","🍏","🍐","🍊","🍋","🍌","🍉","🍇","🍓","🍈","🍒","🍑","🥭","🍍","🥥","🥝","🍅","🍆","🥑","🥦","🥕","🌽","🌶️","🥒","🥔","🍠","🥐","🍞","🥖","🧀","🥚","🍳","🥞","🥓","🥩","🍗","🍖","🌭","🥪","🌮","🌯","🥙","🍝","🍜","🍲","🍛","🍣","🍱","🥟","🍤","🍙","🍚","🍘","🍥","🍢","🍡","🍧","🍨","🍩","🍪","🍫","🍬","🍭","🍮","🍯","🥛","🍼","🍹","🍸","🥤","🍾","🍕","🍔","🍟","🍦","🍰","🎂","☕","🍵","🍺","🍷"]),
+        ("Activities", "⚽", ["⚽","🏀","🏈","⚾","🎾","🏐","🏉","🎱","🏓","🏸","🥊","🥋","⛳","🏹","🎣","🛹","🎿","⛷️","🏂","🏋️","🤸","🏊","🚴","🧘","🎨","🎭","🎬","🎤","🎧","🎼","🎹","🥁","🎸","🎻","🎲","♟️","🧩","🎯","🎳","🎮","🏆","🥇","🥈","🥉"]),
+        ("Travel", "✈️", ["🚗","🚕","🚙","🚌","🚎","🏎️","🚓","🚑","🚒","🚚","🚜","🏍️","🛵","🚲","🛴","🚂","🚆","🚇","✈️","🛫","🛬","🚀","🛸","🚁","⛵","🚤","🛳️","⚓","🏠","🏡","🏢","🏥","🏫","🕌","⛪","🕍","🏖️","🏝️","🏔️","⛰️","🌋","🗻","🌍","🌎","🌏","🌙","☀️","⛅","☁️","🌧️","⛈️","❄️","☃️","🌈","🌊"]),
+        ("Objects", "💡", ["🎉","🎊","🎈","🎁","🔥","⭐","🌟","✨","💫","⚡","💥","💯","🎵","🎶","📱","💻","⌨️","🖥️","🖨️","📷","📹","🎥","📺","📻","⏰","⌚","📅","📆","📌","📎","✂️","🔒","🔓","🔑","💡","🔦","🕯️","🛒","🛍️","💰","💳","💎","🔧","🔨","⚙️","🧲","💊","🩺","📚","📖","📝","✏️","📧","📞","🔋","🔌"]),
+        ("Symbols", "🔣", ["✅","❌","⚠️","❗","❓","‼️","⁉️","♻️","✳️","❇️","©️","®️","™️","🔴","🟠","🟡","🟢","🔵","🟣","⚫","⚪","🟤","🔶","🔷","🔸","🔹","🔺","🔻","▪️","▫️","◾","◽","⬛","⬜","🔈","🔉","🔊","🔇","📢","📣","🔔","🔕","➕","➖","➗","✖️","♾️","💲","🔁","🔂","🔄","⏩","⏪","⏫","⏬","▶️","⏸️","⏹️","⬆️","⬇️","⬅️","➡️","↗️","↘️","↙️","↖️","↕️","↔️","🔝","🔙","🔚","🔛","🔜","🆗","🆒","🆕","🆓","🆙","🔞","🚫","⛔","📵"])
     ]
 
     private var selectedCategoryIndex = 0
@@ -40,7 +44,7 @@ final class EmojiPanel: UIView {
     private func setup() {
         clipsToBounds = true
         
-        // ক্যাটাগরি ট্যাব
+        // ক্যাটাগরি ট্যাব (অনেক ক্যাটাগরি, তাই আড়াআড়ি স্ক্রল হয়)
         categoryScroll.showsHorizontalScrollIndicator = false
         categoryScroll.translatesAutoresizingMaskIntoConstraints = false
         addSubview(categoryScroll)
@@ -82,11 +86,11 @@ final class EmojiPanel: UIView {
             categoryScroll.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
             categoryScroll.heightAnchor.constraint(equalToConstant: 32),
             
-            categoryStack.leadingAnchor.constraint(equalTo: categoryScroll.leadingAnchor),
-            categoryStack.trailingAnchor.constraint(equalTo: categoryScroll.trailingAnchor),
-            categoryStack.topAnchor.constraint(equalTo: categoryScroll.topAnchor),
-            categoryStack.bottomAnchor.constraint(equalTo: categoryScroll.bottomAnchor),
-            categoryStack.heightAnchor.constraint(equalTo: categoryScroll.heightAnchor),
+            categoryStack.leadingAnchor.constraint(equalTo: categoryScroll.contentLayoutGuide.leadingAnchor),
+            categoryStack.trailingAnchor.constraint(equalTo: categoryScroll.contentLayoutGuide.trailingAnchor),
+            categoryStack.topAnchor.constraint(equalTo: categoryScroll.contentLayoutGuide.topAnchor),
+            categoryStack.bottomAnchor.constraint(equalTo: categoryScroll.contentLayoutGuide.bottomAnchor),
+            categoryStack.heightAnchor.constraint(equalTo: categoryScroll.frameLayoutGuide.heightAnchor),
             
             collectionView.topAnchor.constraint(equalTo: categoryScroll.bottomAnchor, constant: 4),
             collectionView.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -105,11 +109,12 @@ final class EmojiPanel: UIView {
         categoryStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for (index, cat) in categories.enumerated() {
             let btn = UIButton(type: .system)
-            btn.setTitle(cat.id, for: .normal)
-            btn.titleLabel?.font = .systemFont(ofSize: 12, weight: .medium)
-            btn.contentEdgeInsets = UIEdgeInsets(top: 4, left: 12, bottom: 4, right: 12)
+            btn.setTitle(cat.icon, for: .normal)
+            btn.titleLabel?.font = .systemFont(ofSize: 18)
+            btn.contentEdgeInsets = UIEdgeInsets(top: 4, left: 14, bottom: 4, right: 14)
             btn.layer.cornerRadius = 8
             btn.tag = index
+            btn.accessibilityLabel = cat.id
             btn.addTarget(self, action: #selector(categoryTapped(_:)), for: .touchUpInside)
             categoryStack.addArrangedSubview(btn)
         }
@@ -151,6 +156,7 @@ final class EmojiPanel: UIView {
         selectedCategoryIndex = sender.tag
         HapticManager.shared.keyTap()
         collectionView.reloadData()
+        collectionView.setContentOffset(.zero, animated: false)
         highlightSelectedCategory()
     }
 
