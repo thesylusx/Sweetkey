@@ -15,11 +15,32 @@ final class KeyboardToolbar: UIView {
     private var buttons: [UIButton] = []
     private var emojiButton: UIButton?
 
+    // Glass effect (glassmorphism)
+    private let blurView = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterialDark))
+    private let separator = UIView()
+
     override init(frame: CGRect) {
         super.init(frame: frame)
+        setupGlass()
         setup()
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    /// সবার নিচে ব্লার লেয়ার (বাটনগুলো এর ওপরে বসে) + নিচে হালকা hairline
+    private func setupGlass() {
+        isOpaque = false
+        backgroundColor = .clear
+
+        blurView.translatesAutoresizingMaskIntoConstraints = false
+        blurView.isUserInteractionEnabled = false
+        addSubview(blurView)
+        NSLayoutConstraint.activate([
+            blurView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            blurView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            blurView.topAnchor.constraint(equalTo: topAnchor),
+            blurView.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
+    }
 
     private func setup() {
         let stack = UIStackView()
@@ -53,6 +74,18 @@ final class KeyboardToolbar: UIView {
             buttons.append(btn)
             if index == 0 { emojiButton = btn }
         }
+
+        // নিচের hairline (বাটনের ওপরে, কিন্তু টাচ আটকায় না)
+        separator.backgroundColor = UIColor.white.withAlphaComponent(0.12)
+        separator.isUserInteractionEnabled = false
+        separator.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(separator)
+        NSLayoutConstraint.activate([
+            separator.leadingAnchor.constraint(equalTo: leadingAnchor),
+            separator.trailingAnchor.constraint(equalTo: trailingAnchor),
+            separator.bottomAnchor.constraint(equalTo: bottomAnchor),
+            separator.heightAnchor.constraint(equalToConstant: 0.5)
+        ])
     }
 
     /// "ইমোজি বাটন লুকান" সেটিং অনুযায়ী
@@ -61,7 +94,9 @@ final class KeyboardToolbar: UIView {
     }
 
     func applyTheme(_ theme: KeyboardTheme) {
-        backgroundColor = theme.toolbarBackground
+        // সলিড ব্যাকগ্রাউন্ড নয় — থিমের রং হালকা tint হয়ে ব্লারের ওপর বসে, তাই কাচের মতো স্বচ্ছ দেখায়
+        backgroundColor = .clear
+        blurView.contentView.backgroundColor = theme.toolbarBackground.withAlphaComponent(0.35)
         buttons.forEach { $0.setTitleColor(theme.toolbarText, for: .normal) }
     }
 

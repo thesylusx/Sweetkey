@@ -1,9 +1,10 @@
 import Foundation
 
 /// Avro-style English → Bangla phonetic engine (Sweetkey)
-/// - ডিফল্টভাবে case-insensitive: শব্দের প্রথম অক্ষর বা পুরো-বড়-হাতের শব্দ ছোট হাতের ধরা হয় (T = t)
+/// - case নিয়ম: `T`=ট, `t`=ত (শব্দের শুরুতে T/D/N/R বড় হাতের হলে Avro-র মতোই থাকে); বাকি অক্ষরে শব্দের প্রথম বড় হাতের অক্ষর বা পুরো-বড়-হাতের শব্দ ছোট ধরা হয়
 /// - স্বরবর্ণ/কার, ব্যঞ্জনবর্ণ, যুক্তাক্ষর, হসন্ত, রেফ, য-ফলা, ব-ফলা, র-ফলা
 /// - সাধারণ শব্দের জন্য স্মার্ট অভিধান
+/// - গিবরিশ গার্ড: অভিধানে নেই এবং ধ্বনিগতভাবে অসম্ভব ইনপুট বাংলায় না গিয়ে ইংরেজিই থাকে
 final class BanglaPhoneticEngine {
 
     enum Language { case bangla, english }
@@ -17,11 +18,14 @@ final class BanglaPhoneticEngine {
 
     /// true করলে পুরো ইনপুট সবখানে ছোট হাতের ধরা হয় (মাঝখানের বড় হাতের অক্ষরও ছোট হয়ে যায়)।
     /// তখন ট ঠ ড ঢ ণ ষ ঊ ঈ ঔ ঐ ঙ ঞ ৎ বড় হাতের অক্ষর দিয়ে আর লেখা যাবে না।
-    /// false (ডিফল্ট): শুধু শব্দের প্রথম অক্ষর (Shift একবার চাপলে) এবং পুরো-বড়-হাতের শব্দ (Caps) ছোট হাতের ধরা হয়;
-    /// শব্দের মাঝখানে ইচ্ছাকৃত বড় হাতের অক্ষর (যেমন paTa) Avro নিয়মেই থাকে।
+    /// false (ডিফল্ট): শব্দের প্রথম অক্ষর (Shift একবার) এবং পুরো-বড়-হাতের শব্দ (Caps) ছোট হাতের ধরা হয় —
+    /// কিন্তু প্রথম অক্ষর T/D/N/R হলে নয় (T=ট, D=ড, N=ণ, R=ড়); শব্দের মাঝখানের ইচ্ছাকৃত বড় হাতের অক্ষর (যেমন paTa) Avro নিয়মেই থাকে।
     static let strictCaseFold = false
 
-    /// কিবোর্ড ও ইঞ্জিন দুটোই এটা ব্যবহার করে, যাতে `Tumi` আর `tumi` একই ফল দেয়
+    /// শব্দের শুরুতে বড় হাতের যে অক্ষরগুলো ছোট করা হয় না, কারণ Avro-তে সেগুলোর আলাদা (মূর্ধন্য) অর্থ আছে
+    private static let caseSignificantFirst: Set<Character> = ["T", "D", "N", "R"]
+
+    /// কিবোর্ড ও ইঞ্জিন দুটোই এটা ব্যবহার করে, যাতে `Ami` আর `ami` একই ফল দেয় এবং `T`/`t` আলাদা থাকে
     static func foldCase(_ input: String) -> String {
         if strictCaseFold { return input.lowercased() }
         let letters = input.filter { $0.isLetter }
@@ -30,9 +34,70 @@ final class BanglaPhoneticEngine {
         if letters.count > 1 && letters.allSatisfy({ $0.isUppercase }) {
             return input.lowercased()
         }
-        // Shift একবার: শুধু প্রথম অক্ষর বড় হাতের -> ছোট
+        // Shift একবার: প্রথম অক্ষর বড় হাতের -> ছোট; তবে T/D/N/R হলে যেমন আছে তেমন (Taka = টাকা)
         guard let first = input.first, first.isUppercase else { return input }
+        if caseSignificantFirst.contains(first) { return input }
         return String(first).lowercased() + String(input.dropFirst())
+    }
+
+    // MARK: - Gibberish guard
+
+    /// অভিধান-বহির্ভূত শব্দের সর্বোচ্চ অক্ষর সংখ্যা
+    private static let maxPlausibleLength = 24
+    /// একটানা সর্বোচ্চ কয়টি ব্যঞ্জন-ইউনিট (kh, gh, ch, jh, th, dh, ph, bh, sh, ng, rh এক ইউনিট) পরপর থাকতে পারে
+    private static let maxConsonantCluster = 3
+
+    /// ইনপুট বাংলা ধ্বনির মতো দেখায় কি না। `akdbhsbajsbjsjs`-এর মতো ব্যঞ্জনের লম্বা সারি, অতিদীর্ঘ শব্দ বা
+    /// একই ব্যঞ্জন ৩+ বার পরপর থাকলে false — তখন বাংলায় রূপান্তর হয় না।
+    static func isPlausibleWord(_ input: String) -> Bool {
+        let chars = Array(input.lowercased())
+        let vowels: Set<Character> = ["a", "e", "i", "o", "u"]
+        let digraphs: Set<String> = ["kh", "gh", "ch", "jh", "th", "dh", "ph", "bh", "sh", "ng", "rh"]
+
+        var letterCount = 0
+        var cluster = 0
+        var repeatCount = 1
+        var previous: Character? = nil
+        var i = 0
+
+        while i < chars.count {
+            let ch = chars[i]
+
+            // অক্ষর ছাড়া যেকোনো কিছু (ডিজিট, চিহ্ন) সারি ভাঙে
+            guard ch.isASCII, ch.isLetter else {
+                cluster = 0
+                repeatCount = 1
+                previous = nil
+                i += 1
+                continue
+            }
+
+            letterCount += 1
+            if letterCount > maxPlausibleLength { return false }
+
+            if let prev = previous, prev == ch { repeatCount += 1 } else { repeatCount = 1 }
+            previous = ch
+            if repeatCount >= 3 && !vowels.contains(ch) { return false }
+
+            if vowels.contains(ch) {
+                cluster = 0
+                i += 1
+                continue
+            }
+
+            // ব্যঞ্জন; দুই অক্ষরের (kh, sh ইত্যাদি) জোড়া এক ইউনিট
+            var step = 1
+            if i + 1 < chars.count, digraphs.contains(String([ch, chars[i + 1]])) {
+                step = 2
+                letterCount += 1
+                previous = chars[i + 1]
+                repeatCount = 1
+            }
+            cluster += 1
+            if cluster > maxConsonantCluster { return false }
+            i += step
+        }
+        return true
     }
 
     // MARK: - Public API
@@ -79,19 +144,19 @@ final class BanglaPhoneticEngine {
 
     private func phoneticConvert(_ raw: String) -> String {
         guard !raw.isEmpty else { return raw }
-        // case-insensitive: Tumi/TUMI -> tumi (শুধু শব্দের মাঝের ইচ্ছাকৃত বড় হাতের অক্ষর বাদে)
+        // case নিয়ম: Ami/AMI -> ami; Taka -> Taka (T = ট), taka -> taka (t = ত)
         let input = BanglaPhoneticEngine.foldCase(raw)
         if let word = dictionaryLookup(input) { return word }
+        // গিবরিশ গার্ড: অভিধানে নেই + ধ্বনিগতভাবে অসম্ভব -> বাংলা যুক্তাক্ষরের জঞ্জাল না বানিয়ে ইংরেজিই থাকে
+        guard BanglaPhoneticEngine.isPlausibleWord(input) else { return raw }
         return postProcess(transliterate(input))
     }
 
-    /// পুরো ছোট হাতের (ফোল্ড করার পর) শব্দ অভিধানে খোঁজা হয়।
-    /// মাঝখানে ইচ্ছাকৃত বড় হাতের অক্ষর (যেমন tOmar, OI) থাকলে অভিধান বাদ, Avro rule চলবে।
+    /// শুধু পুরো-ছোট-হাতের (ফোল্ড করার পর) শব্দ অভিধানে খোঁজা হয়।
+    /// কোনো বড় হাতের অক্ষর (যেমন Taka-র T, বা মাঝখানে tOmar, OI) থাকলে অভিধান বাদ, Avro rule চলবে — তাই T সবসময় ট।
     private func dictionaryLookup(_ input: String) -> String? {
-        let tail = String(input.dropFirst())
-        guard tail == tail.lowercased() else { return nil }
-        let key = input.lowercased()
-        return customWords[key] ?? BanglaPhoneticEngine.dictionary[key]
+        guard input == input.lowercased() else { return nil }
+        return customWords[input] ?? BanglaPhoneticEngine.dictionary[input]
     }
 
     private enum Prev { case none, vowel, sign, hasanta, consonant, ra }
