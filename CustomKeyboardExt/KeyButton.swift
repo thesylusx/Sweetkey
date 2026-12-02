@@ -52,7 +52,8 @@ final class KeyButton: UIControl {
         accessibilityTraits = .keyboardKey
 
         face.isUserInteractionEnabled = false
-        face.layer.cornerRadius = 5.5
+        // Settings-এর "Key Corner Radius" স্লাইডার (KeyboardSettings.keyCornerRadius); rebuildKeys()-এ নতুন কী-তে বসে
+        face.layer.cornerRadius = CGFloat(KeyboardSettings.keyCornerRadius)
         face.layer.shadowColor = UIColor.black.cgColor
         face.layer.shadowOpacity = 0.28
         face.layer.shadowRadius = 0

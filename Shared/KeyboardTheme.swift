@@ -18,7 +18,7 @@ struct KeyboardTheme {
         defaultDark, light, neon, amoled, pinkBlossom, materialBlue, forestGreen, sunset
     ]
 
-    /// id "custom" হলে ইউজারের বাছাই করা রঙ (App Group/UserDefaults থেকে) দিয়ে থিম বানায়
+    /// id "custom" হলে ইউজারের বাছাই করা রং (UserDefaults থেকে) দিয়ে থিম বানায়
     static func theme(forID id: String) -> KeyboardTheme {
         if id == "custom" { return custom() }
         return all.first(where: { $0.id == id }) ?? defaultDark
@@ -26,13 +26,16 @@ struct KeyboardTheme {
 
     // MARK: - Custom থিম
 
+    /// তিনটি রং ইউজার বাছে: Background, Key, Text (কিবোর্ডের ভেতরের ⚙️ প্যানেল থেকে)।
+    /// Text খালি (অটো) হলে কী-এর রংয়ের উজ্জ্বলতা দেখে সাদা/কালো বাছা হয়।
     static func custom() -> KeyboardTheme {
         let background = UIColor(hex: KeyboardSettings.customBackgroundHex) ?? UIColor.black
         let key = UIColor(hex: KeyboardSettings.customKeyHex) ?? UIColor.darkGray
         let accent = UIColor(hex: KeyboardSettings.customAccentHex) ?? UIColor.systemBlue
 
         let keyIsDark = key.luminance < 0.5
-        let keyText: UIColor = keyIsDark ? UIColor.white : UIColor.black
+        let autoText: UIColor = keyIsDark ? UIColor.white : UIColor.black
+        let text: UIColor = UIColor(hex: KeyboardSettings.customTextHex) ?? autoText
         let special = key.shifted(by: keyIsDark ? 0.12 : -0.12)
         let toolbar = background.shifted(by: background.luminance < 0.5 ? 0.05 : -0.05)
 
@@ -41,11 +44,11 @@ struct KeyboardTheme {
             displayName: "Custom",
             background: background,
             keyBackground: key,
-            keyText: keyText,
+            keyText: text,
             specialKeyBackground: special,
-            specialKeyText: keyText,
+            specialKeyText: text,
             toolbarBackground: toolbar,
-            toolbarText: keyText.withAlphaComponent(0.7),
+            toolbarText: text.withAlphaComponent(0.7),
             accentColor: accent
         )
     }
@@ -170,6 +173,19 @@ extension UIColor {
         let green = CGFloat((number >> 8) & 0xFF) / 255.0
         let blue = CGFloat(number & 0xFF) / 255.0
         self.init(red: red, green: green, blue: blue, alpha: 1.0)
+    }
+
+    /// "#RRGGBB" (বড় হাতের)
+    var hexString: String {
+        var red: CGFloat = 0
+        var green: CGFloat = 0
+        var blue: CGFloat = 0
+        var alpha: CGFloat = 0
+        getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        let r = Int((min(1, max(0, red)) * 255).rounded())
+        let g = Int((min(1, max(0, green)) * 255).rounded())
+        let b = Int((min(1, max(0, blue)) * 255).rounded())
+        return String(format: "#%02X%02X%02X", r, g, b)
     }
 
     /// ০ (কালো) থেকে ১ (সাদা) পর্যন্ত আনুমানিক উজ্জ্বলতা

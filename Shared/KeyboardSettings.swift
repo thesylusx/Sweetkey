@@ -66,6 +66,8 @@ enum KeyboardSettings {
         case hideEmojiButton = "kb.hideEmojiButton"
         case quickBackspace = "kb.quickBackspace"
         case showKeyPreview = "kb.showKeyPreview"
+        case keyCornerRadius = "kb.keyCornerRadius"
+        case autoCorrect = "kb.autoCorrect"
         case geminiAPIKey = "ai.geminiAPIKey"
         case geminiModel = "ai.geminiModel"
         case giphyAPIKey = "gif.giphyAPIKey"
@@ -74,6 +76,7 @@ enum KeyboardSettings {
         case customBackground = "theme.custom.background"
         case customKeyColor = "theme.custom.key"
         case customAccent = "theme.custom.accent"
+        case customText = "theme.custom.text"
     }
 
     // MARK: - Defaults
@@ -91,10 +94,14 @@ enum KeyboardSettings {
         static let hideEmojiButton = false
         static let quickBackspace = false
         static let showKeyPreview = true
+        static let keyCornerRadius = 5.5
+        static let autoCorrect = true
         static let geminiModel = "gemini-flash-latest"
         static let customBackground = "#1C1C1E"
         static let customKeyColor = "#3A3A3C"
         static let customAccent = "#0A84FF"
+        /// খালি = অটো (কী-এর রংয়ের উজ্জ্বলতা অনুযায়ী সাদা/কালো)
+        static let customText = ""
     }
 
     // MARK: - Snapshot (কিবোর্ড এক্সটেনশন একবারে সব পড়ে নেয়)
@@ -109,6 +116,8 @@ enum KeyboardSettings {
         var quickBackspace: Bool
         var showKeyPreview: Bool
         var fontScale: Double = Default.fontScale
+        var keyCornerRadius: Double = Default.keyCornerRadius
+        var autoCorrect: Bool = Default.autoCorrect
     }
 
     static func snapshot() -> Snapshot {
@@ -121,7 +130,9 @@ enum KeyboardSettings {
             hideEmojiButton: hideEmojiButton,
             quickBackspace: quickBackspace,
             showKeyPreview: showKeyPreview,
-            fontScale: fontScale
+            fontScale: fontScale,
+            keyCornerRadius: keyCornerRadius,
+            autoCorrect: autoCorrect
         )
     }
 
@@ -129,10 +140,11 @@ enum KeyboardSettings {
     static var settingsSignature: String {
         let parts: [String] = [
             selectedThemeID,
-            customBackgroundHex, customKeyHex, customAccentHex,
+            customBackgroundHex, customKeyHex, customAccentHex, customTextHex,
             String(heightScale), String(fontScale), String(longPressDelay),
             String(hidePopupKeys), String(autoCapitalization), String(showNumberRow),
             String(hideEmojiButton), String(quickBackspace), String(showKeyPreview),
+            String(keyCornerRadius), String(autoCorrect),
             String(hapticsEnabled), String(soundEnabled)
         ]
         return parts.joined(separator: "|")
@@ -140,7 +152,7 @@ enum KeyboardSettings {
 
     /// থিম-সংক্রান্ত সেটিংসের স্বাক্ষর (কাস্টম রং বদলালেও থিম রিফ্রেশ হয়)
     static var themeSignature: String {
-        return [selectedThemeID, customBackgroundHex, customKeyHex, customAccentHex].joined(separator: "|")
+        return [selectedThemeID, customBackgroundHex, customKeyHex, customAccentHex, customTextHex].joined(separator: "|")
     }
 
     // MARK: - Primitive readers
@@ -189,18 +201,35 @@ enum KeyboardSettings {
         set { defaults.set(min(1.3, max(0.8, newValue)), forKey: Key.fontScale.rawValue) }
     }
 
+    /// কী-এর কোণার রেডিয়াস (০ = চৌকোণা, ২০ = প্রায় গোল); কিবোর্ডের ভেতরের Settings স্লাইডার এটা লেখে
+    static var keyCornerRadius: Double {
+        get { return min(20, max(0, readDouble(.keyCornerRadius, fallback: Default.keyCornerRadius))) }
+        set { defaults.set(min(20, max(0, newValue)), forKey: Key.keyCornerRadius.rawValue) }
+    }
+
     static var longPressDelay: Double {
         return min(1.0, max(0.15, readDouble(.longPressDelay, fallback: Default.longPressDelay)))
     }
 
     static var hidePopupKeys: Bool { return readBool(.hidePopupKeys, fallback: Default.hidePopupKeys) }
-    static var autoCapitalization: Bool { return readBool(.autoCapitalization, fallback: Default.autoCapitalization) }
     static var showNumberRow: Bool { return readBool(.showNumberRow, fallback: Default.showNumberRow) }
     static var hideEmojiButton: Bool { return readBool(.hideEmojiButton, fallback: Default.hideEmojiButton) }
     static var quickBackspace: Bool { return readBool(.quickBackspace, fallback: Default.quickBackspace) }
     static var showKeyPreview: Bool { return readBool(.showKeyPreview, fallback: Default.showKeyPreview) }
 
-    // MARK: - Custom theme (hex রঙ, যেমন #1C1C1E)
+    /// অটো-ক্যাপিটালাইজেশন (কিবোর্ডের ভেতরের Settings টগল এটা লেখে)
+    static var autoCapitalization: Bool {
+        get { return readBool(.autoCapitalization, fallback: Default.autoCapitalization) }
+        set { defaults.set(newValue, forKey: Key.autoCapitalization.rawValue) }
+    }
+
+    /// স্পেস চাপলে স্বয়ংক্রিয় বানান সংশোধন (BanglaAutoCorrect)
+    static var autoCorrect: Bool {
+        get { return readBool(.autoCorrect, fallback: Default.autoCorrect) }
+        set { defaults.set(newValue, forKey: Key.autoCorrect.rawValue) }
+    }
+
+    // MARK: - Custom theme (hex রং, যেমন #1C1C1E)
 
     static var customBackgroundHex: String {
         get { return readString(.customBackground, fallback: Default.customBackground) }
@@ -215,6 +244,12 @@ enum KeyboardSettings {
     static var customAccentHex: String {
         get { return readString(.customAccent, fallback: Default.customAccent) }
         set { defaults.set(newValue, forKey: Key.customAccent.rawValue) }
+    }
+
+    /// কী-এর লেখার রং; খালি হলে অটো (কী-এর রং অনুযায়ী সাদা বা কালো)
+    static var customTextHex: String {
+        get { return readString(.customText, fallback: Default.customText) }
+        set { defaults.set(newValue, forKey: Key.customText.rawValue) }
     }
 
     // MARK: - API keys
@@ -259,8 +294,8 @@ enum KeyboardSettings {
         let keys: [Key] = [
             .selectedTheme, .haptics, .sound, .heightScale, .fontScale, .longPressDelay,
             .hidePopupKeys, .autoCapitalization, .showNumberRow, .hideEmojiButton,
-            .quickBackspace, .showKeyPreview,
-            .customBackground, .customKeyColor, .customAccent
+            .quickBackspace, .showKeyPreview, .keyCornerRadius, .autoCorrect,
+            .customBackground, .customKeyColor, .customAccent, .customText
         ]
         for key in keys {
             defaults.removeObject(forKey: key.rawValue)
