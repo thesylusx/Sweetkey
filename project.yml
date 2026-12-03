@@ -3,8 +3,8 @@ options:
   bundleIdPrefix: com.sweet
   deploymentTarget:
     iOS: "16.0"
-  # App Icon ১০২৪×১০২৪ / alpha-বিহীন করা (xcodegen generate-এর আগে চলে)
-  preGenCommand: sh Scripts/prepare_icon.sh
+  # App Icon এবং Dictionary ডাউনলোড (xcodegen generate-এর আগে চলে)
+  preGenCommand: "sh Scripts/prepare_icon.sh && sh Scripts/download_dict.sh"
 
 settings:
   base:
@@ -13,11 +13,6 @@ settings:
     MARKETING_VERSION: "1.0.0"
     CURRENT_PROJECT_VERSION: "1"
 
-# ── নোট ──
-# শেয়ার্ড সার্টিফিকেটে App Group কাজ করে না; সেটিংস স্টোরেজ কঠোরভাবে UserDefaults.standard
-# (Shared/KeyboardSettings.swift দেখুন)। নিচের entitlements ব্লক শুধু আগের কাঠামো ধরে রাখার জন্য।
-# App Icon: App/Assets.xcassets/AppIcon.appiconset/1024x1024.PNG (Contents.json-এ filename লিংক করা)।
-
 targets:
   Sweetkey:
     type: application
@@ -25,7 +20,6 @@ targets:
     sources:
       - path: App
       - path: Shared
-      # ভয়েস ইনপুট (Host App) ও কিবোর্ড দুটোই একই Avro ইঞ্জিন ব্যবহার করে
       - path: CustomKeyboardExt/BanglaPhoneticEngine.swift
     settings:
       base:
@@ -78,7 +72,6 @@ targets:
           NSExtensionPointIdentifier: com.apple.keyboard-service
           NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).KeyboardViewController"
           NSExtensionAttributes:
-            # English মোড ও Email/URL লেআউট আছে, তাই true (false রাখলে বাংলা-ওনলি বলে iOS সীমাবদ্ধ ফিল্ডে দেখাবে না)
             IsASCIICapable: true
             PrefersRightToLeft: false
             PrimaryLanguage: bn
