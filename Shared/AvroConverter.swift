@@ -90,21 +90,127 @@ enum BanglaConjunctRules {
 
 // MARK: - একীভূত কনভার্টার
 
-/// কিবোর্ড ও ভয়েস দুটোই এটা ব্যবহার করে। ক্রম:
-/// ১) Banglish অভিধান (default → ডিফল্ট)  ২) Avro ইঞ্জিন (+ ইঞ্জিনের নিজস্ব অভিধান)  ৩) অবৈধ যুক্তাক্ষর ঠিক করা
+/// কিবোর্ড ও ভয়েস দুটোই এটা ব্যবহার করে। ক্রম (`convertWord`):
+/// ১) Banglish অভিধান (default → ডিফল্ট) + `loanExtras` (auto → অটো, mobile → মোবাইল)
+/// ২) অভিধান-অগ্রাধিকার: শুধু প্রথম অক্ষর বড় হাতের হলে (auto-capitalize, যেমন `Tumi`) অভিধানের শব্দ জেতে — `Tumi` = `তুমি`, `টুমি` নয়
+/// ৩) Avro ইঞ্জিন (+ অবৈধ যুক্তাক্ষর ঠিক)
+/// ৪) স্বয়ংক্রিয় সংশোধন (স্পেস/কমিট): ভুল বানান হলে ফাজি ম্যাচ বা শব্দতালিকার (DictionaryLoader) নিকটতম শব্দ
 final class AvroConverter {
 
     private let engine = BanglaPhoneticEngine()
 
-    /// একটি শব্দ রূপান্তর
-    func convertWord(_ raw: String) -> String {
-        guard !raw.isEmpty else { return raw }
-        if let loanWord = BanglishDictionary.lookup(raw) { return loanWord }
-        let converted = engine.convert(raw, language: .bangla)
-        return BanglaConjunctRules.fix(converted)
+    /// false করলে স্বয়ংক্রিয় সংশোধন বন্ধ (ডিফল্ট: চালু)
+    static var autoCorrectEnabled = true
+
+    /// সবসময় (ছোট হাতে লিখলেও) প্রযোজ্য লোনওয়ার্ড
+    private static let loanExtras: [String: String] = [
+        "auto": "অটো",
+        "mobile": "মোবাইল"
+    ]
+
+    /// শুধু প্রথম অক্ষর বড় হাতের হলে প্রযোজ্য অভিধান (ইঞ্জিনের T/D/N/R-দিয়ে-শুরু শব্দ + BanglaCommonWords)।
+    /// ইঞ্জিনের নিজস্ব অভিধান `private` বলে এখানে অনুলিপি রাখা হয়েছে।
+    private static let priorityWords: [String: String] = {
+        let pairs: [(String, String)] = [
+            ("tumi", "তুমি"), ("tui", "তুই"), ("tara", "তারা"), ("tomra", "তোমরা"), ("tomar", "তোমার"),
+            ("tor", "তোর"), ("tomader", "তোমাদের"), ("tader", "তাদের"), ("tomake", "তোমাকে"), ("take", "তাকে"),
+            ("tokhon", "তখন"), ("tobe", "তবে"), ("tahole", "তাহলে"), ("tai", "তাই"), ("taratari", "তাড়াতাড়ি"),
+            ("taka", "টাকা"), ("tangail", "টাঙ্গাইল"), ("tin", "তিন"),
+            ("dekhbo", "দেখবো"), ("dekho", "দেখো"), ("dekhi", "দেখি"), ("dekhechi", "দেখেছি"),
+            ("dui", "দুই"), ("dosh", "দশ"), ("din", "দিন"), ("dukkhito", "দুঃখিত"),
+            ("dhonnobad", "ধন্যবাদ"), ("dhanyabad", "ধন্যবাদ"), ("dhaka", "ঢাকা"), ("desh", "দেশ"),
+            ("dada", "দাদা"), ("dadu", "দাদু"), ("duto", "দুটো"), ("dhire", "ধীরে"), ("dupur", "দুপুর"),
+            ("na", "না"), ("nei", "নেই"), ("nai", "নাই"), ("notun", "নতুন"), ("nomoshkar", "নমস্কার"), ("nanu", "নানু"),
+            ("rat", "রাত"), ("ruti", "রুটি")
+        ]
+        var table = Dictionary(pairs, uniquingKeysWith: { first, _ in first })
+        for token in BanglaCommonWords.raw.split(whereSeparator: { $0.isWhitespace }) {
+            let parts = token.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: true)
+            guard parts.count == 2 else { continue }
+            let key = String(parts[0]).lowercased()
+            if table[key] == nil { table[key] = String(parts[1]) }
+        }
+        return table
+    }()
+
+    init() {
+        DictionaryLoader.shared.preloadInBackground()
     }
 
-    /// সাজেশন: Banglish অভিধান (প্রিফিক্স) + ইঞ্জিনের অভিধান + ফাজি ম্যাচ (larini → পারিনি, bool → ভুল)।
+    /// একটি শব্দ রূপান্তর (কিবোর্ডের স্পেস/সাজেশন কমিট এটা ডাকে — স্বয়ংক্রিয় সংশোধন সহ)
+    func convertWord(_ raw: String) -> String {
+        return convert(raw, autoCorrect: AvroConverter.autoCorrectEnabled)
+    }
+
+    private func convert(_ raw: String, autoCorrect: Bool) -> String {
+        guard !raw.isEmpty else { return raw }
+
+        // ১) Banglish লোনওয়ার্ড অভিধান
+        if let loanWord = BanglishDictionary.lookup(raw) { return loanWord }
+        if onlyFirstLetterCapital(raw), let extra = AvroConverter.loanExtras[raw.lowercased()] { return extra }
+
+        // ২) অভিধান-অগ্রাধিকার: ফোনেটিক নিয়ম (T = ট) এর আগে
+        if raw != raw.lowercased(), onlyFirstLetterCapital(raw),
+           let known = AvroConverter.priorityWords[raw.lowercased()] {
+            return known
+        }
+
+        // ৩) Avro ফোনেটিক ইঞ্জিন
+        let converted = BanglaConjunctRules.fix(engine.convert(raw, language: .bangla))
+
+        // ৪) স্বয়ংক্রিয় সংশোধন
+        if autoCorrect, let corrected = autoCorrected(raw: raw, converted: converted) {
+            return corrected
+        }
+        return converted
+    }
+
+    /// শব্দের শুধু প্রথম অক্ষর বড় হাতের (বা পুরোটাই ছোট) হলে true; মাঝখানে ইচ্ছাকৃত বড় অক্ষর (paTa) থাকলে false
+    private func onlyFirstLetterCapital(_ raw: String) -> Bool {
+        let tail = String(raw.dropFirst())
+        return tail == tail.lowercased()
+    }
+
+    private func containsBangla(_ text: String) -> Bool {
+        return text.unicodeScalars.contains { $0.value >= 0x0980 && $0.value <= 0x09FF }
+    }
+
+    /// ইঞ্জিনের নিজস্ব অভিধানে শব্দটি আছে কি না। অভিধান-শব্দ হলে ফল সাধারণ ট্রান্সলিটারেশন থেকে আলাদা হয়;
+    /// শেষে অদৃশ্য চিহ্ন (U+200B) জুড়লে অভিধান-খোঁজা ব্যর্থ হয়, তাই দুই ফলের তুলনায় ধরা যায়।
+    private func isEngineDictionaryWord(_ raw: String) -> Bool {
+        let lower = raw.lowercased()
+        let marker = "\u{200B}"
+        let direct = engine.convert(lower, language: .bangla)
+        let plain = engine.convert(lower + marker, language: .bangla).replacingOccurrences(of: marker, with: "")
+        return direct != plain
+    }
+
+    /// ভুল বানান হলে সবচেয়ে কাছের শব্দ; ঠিক থাকলে বা ভরসা না থাকলে nil (তখন ফোনেটিক ফলই থাকে)
+    private func autoCorrected(raw: String, converted: String) -> String? {
+        let letters = Array(raw)
+        guard letters.count >= 4, letters.allSatisfy({ $0.isASCII && $0.isLetter }) else { return nil }
+        guard onlyFirstLetterCapital(raw) else { return nil }
+        guard containsBangla(converted) else { return nil }
+
+        // ইঞ্জিনের অভিধানের শব্দ বা শব্দতালিকার শব্দ ঠিকই আছে
+        if isEngineDictionaryWord(raw) { return nil }
+        if DictionaryLoader.shared.contains(converted) { return nil }
+
+        // ক) ধ্বনি-ভিত্তিক ফাজি ম্যাচ (larini → পারিনি, bool → ভুল)
+        if let fuzzy = BanglaFuzzyMatcher.suggestions(for: raw, limit: 1).first, fuzzy != converted {
+            return fuzzy
+        }
+
+        // খ) বাংলা শব্দতালিকায় নিকটতম শব্দ (দূরত্ব ১)
+        if converted.unicodeScalars.count >= 4,
+           let near = DictionaryLoader.shared.nearestWord(to: converted, maxDistance: 1),
+           near != converted {
+            return near
+        }
+        return nil
+    }
+
+    /// সাজেশন: Banglish অভিধান (প্রিফিক্স) + ইঞ্জিনের অভিধান + ফাজি ম্যাচ (larini → পারিনি, bool → ভুল) + শব্দতালিকার নিকটতম শব্দ।
     /// ফাজি ম্যাচের জন্য অন্তত একটি জায়গা সংরক্ষিত থাকে, যাতে প্রিফিক্স সাজেশনের ভিড়ে সংশোধন হারিয়ে না যায়।
     func dictionarySuggestions(for prefix: String, limit: Int = 3) -> [String] {
         var base = BanglishDictionary.suggestions(for: prefix, limit: limit)
@@ -112,7 +218,15 @@ final class AvroConverter {
             if !base.contains(item) { base.append(item) }
         }
 
-        let fuzzy = BanglaFuzzyMatcher.suggestions(for: prefix, limit: 2)
+        var fuzzy = BanglaFuzzyMatcher.suggestions(for: prefix, limit: 2)
+        if fuzzy.isEmpty, prefix.count >= 4, prefix.allSatisfy({ $0.isASCII && $0.isLetter }) {
+            let phonetic = BanglaConjunctRules.fix(engine.convert(BanglaPhoneticEngine.foldCase(prefix), language: .bangla))
+            if containsBangla(phonetic),
+               let near = DictionaryLoader.shared.nearestWord(to: phonetic, maxDistance: 1),
+               near != phonetic {
+                fuzzy = [near]
+            }
+        }
         let reserved = fuzzy.isEmpty ? 0 : 1
 
         var result: [String] = []
@@ -134,6 +248,7 @@ final class AvroConverter {
 
     /// পুরো বাক্য রূপান্তর (ভয়েস ইনপুটের জন্য): বাংলা শব্দ যেমন আছে তেমন থাকে,
     /// ইংরেজি হরফে লেখা শব্দগুলো (Banglish) বাংলায় যায়, যতিচিহ্ন অক্ষত থাকে।
+    /// ভয়েসে স্বয়ংক্রিয় সংশোধন বন্ধ (বক্তার শব্দ বদলানো হয় না)।
     func convertText(_ text: String) -> String {
         let parts = text.components(separatedBy: " ")
         return parts.map { convertToken($0) }.joined(separator: " ")
@@ -159,7 +274,7 @@ final class AvroConverter {
         let hasLatin = core.unicodeScalars.contains { ($0.value >= 65 && $0.value <= 90) || ($0.value >= 97 && $0.value <= 122) }
         if !hasLatin { return part }
 
-        return lead + convertWord(core) + trail
+        return lead + convert(core, autoCorrect: false) + trail
     }
 
     private func isWordScalar(_ scalar: Unicode.Scalar) -> Bool {
