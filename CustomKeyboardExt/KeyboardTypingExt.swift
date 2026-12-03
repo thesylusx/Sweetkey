@@ -1,0 +1,299 @@
+import UIKit
+
+// MARK: - টাইপিং, ডিলিট, স্পেস ট্র্যাকপ্যাড, বাফার, অটো-শিফট
+// (KeyboardViewController.swift থেকে ৪ ডিসেম্বর ২০২৬-এ আলাদা করা; `private` সরানো। বদল শুধু: handleShiftTap ও updateAutoShift — নিচে মন্তব্য দেখুন)
+
+extension KeyboardViewController {
+
+    // MARK: - Long press (কী লং-প্রেস ডিলে সেটিং অনুযায়ী)
+
+    func startLongPress(for key: KeyButton) {
+        key.longPressTimer?.invalidate()
+        key.longPressTimer = Timer.scheduledTimer(withTimeInterval: settings.longPressDelay, repeats: false) { [weak self, weak key] _ in
+            guard let self = self, let key = key, let alt = key.alternate else { return }
+            key.longPressFired = true
+            self.showCallout(for: key, text: alt)
+            HapticManager.shared.specialTap()
+            self.insertAlternate(alt)
+        }
+    }
+
+    func insertAlternate(_ text: String) {
+        if isBanglaMode { commitBuffer() } else { finishEnglishWord() }
+        textDocumentProxy.insertText(text)
+        afterTextChange()
+    }
+
+    // MARK: - Typing
+
+    func handleLetter(_ id: String) {
+        let typed = (shiftState == .off) ? id : id.uppercased()
+        if shiftState == .once {
+            shiftState = .off
+            updateShiftUI()
+        }
+
+        if isBanglaMode {
+            // Avro: বাংলা মোডে অক্ষর বাফারে জমা হয়, স্পেস/সাজেশনে কনভার্ট হয়ে বসে
+            currentBuffer += typed
+            refreshSuggestions()
+        } else {
+            textDocumentProxy.insertText(typed)
+            afterTextChange()
+        }
+    }
+
+    func handleSymbol(_ id: String) {
+        if isBanglaMode { commitBuffer() } else { finishEnglishWord() }
+        textDocumentProxy.insertText(id)
+        afterTextChange()
+    }
+
+    func handleSpace() {
+        let now = Date()
+        if isBanglaMode && !currentBuffer.isEmpty {
+            commitBuffer()
+            textDocumentProxy.insertText(" ")
+        } else {
+            if !isBanglaMode { finishEnglishWord() }
+            if now.timeIntervalSince(lastSpaceTap) < 0.4 && shouldConvertDoubleSpace() {
+                textDocumentProxy.deleteBackward()
+                textDocumentProxy.insertText(isBanglaMode ? "।" : ".")
+                textDocumentProxy.insertText(" ")
+            } else {
+                textDocumentProxy.insertText(" ")
+            }
+        }
+        lastSpaceTap = now
+        afterTextChange()
+    }
+
+    func shouldConvertDoubleSpace() -> Bool {
+        guard context == .standard else { return false }
+        let before = textDocumentProxy.documentContextBeforeInput ?? ""
+        let chars = Array(before)
+        guard chars.count >= 2, chars[chars.count - 1] == " " else { return false }
+        let previous = chars[chars.count - 2]
+        return !previous.isWhitespace && !previous.isPunctuation
+    }
+
+    func handleReturn() {
+        if isBanglaMode { commitBuffer() } else { finishEnglishWord() }
+        textDocumentProxy.insertText("\n")
+        afterTextChange()
+    }
+
+    /// হাতে চাপা Shift বাংলা মোডেও কাজ করে (ট ঠ ড ঢ ণ ষ লেখার জন্য Avro-তে বড় হাতের অক্ষর লাগে)।
+    /// বাংলা মোডে শুধু caps-lock (ডাবল-ট্যাপ) বন্ধ — সেটা সব অক্ষর ছোট হাতের করে দিত। অটো-শিফট `updateAutoShift`-এ বন্ধ।
+    func handleShiftTap() {
+        let now = Date()
+        let isDoubleTap = now.timeIntervalSince(lastShiftTap) < 0.35
+        lastShiftTap = now
+        switch shiftState {
+        case .off: shiftState = .once
+        case .once: shiftState = (isDoubleTap && !isBanglaMode) ? .caps : .off
+        case .caps: shiftState = .off
+        }
+        updateShiftUI()
+    }
+
+    // MARK: - Delete (কুইক ব্যাকস্পেস সেটিং অনুযায়ী)
+
+    func deleteDown() {
+        performDelete(wholeWord: false)
+        stopDeleteRepeat()
+        deleteHoldTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in
+            guard let self = self else { return }
+            let wordMode = self.settings.quickBackspace
+            let interval: TimeInterval = wordMode ? 0.22 : 0.07
+            self.deleteRepeatTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
+                self?.performDelete(wholeWord: wordMode)
+            }
+        }
+    }
+
+    func stopDeleteRepeat() {
+        deleteHoldTimer?.invalidate()
+        deleteHoldTimer = nil
+        deleteRepeatTimer?.invalidate()
+        deleteRepeatTimer = nil
+    }
+
+    func performDelete(wholeWord: Bool) {
+        // বাফারে অক্ষর জমা থাকলে (এখনো টেক্সট বক্সে বসেনি) আগে বাফার থেকে মোছে
+        if isBanglaMode && !currentBuffer.isEmpty {
+            if wholeWord {
+                currentBuffer = ""
+            } else {
+                currentBuffer.removeLast()
+            }
+            refreshSuggestions()
+            return
+        }
+        // নইলে সাধারণ ব্যাকস্পেস: বসে যাওয়া বাংলা টেক্সটই মোছে, ইংরেজি রূপ ফেরত আসে না
+        if wholeWord {
+            deleteWordBackward()
+        } else {
+            textDocumentProxy.deleteBackward()
+        }
+        afterTextChange()
+    }
+
+    /// শেষের ফাঁকাগুলো + শেষ শব্দটি মোছে
+    func deleteWordBackward() {
+        let before = textDocumentProxy.documentContextBeforeInput ?? ""
+        guard !before.isEmpty else {
+            textDocumentProxy.deleteBackward()
+            return
+        }
+        var count = 0
+        var seenWord = false
+        for character in before.reversed() {
+            if character.isWhitespace {
+                if seenWord { break }
+                count += 1
+            } else {
+                seenWord = true
+                count += 1
+            }
+        }
+        for _ in 0..<max(count, 1) {
+            textDocumentProxy.deleteBackward()
+        }
+    }
+
+    // MARK: - Space trackpad
+
+    @objc func handleSpacePan(_ gesture: UIPanGestureRecognizer) {
+        switch gesture.state {
+        case .began:
+            commitBuffer()
+            spaceAccumulator = 0
+            setTrackpadMode(true)
+            HapticManager.shared.selectionTap()
+        case .changed:
+            let dx = gesture.translation(in: view).x
+            gesture.setTranslation(.zero, in: view)
+            spaceAccumulator += dx
+            let step: CGFloat = 9
+            while abs(spaceAccumulator) >= step {
+                let direction = spaceAccumulator > 0 ? 1 : -1
+                textDocumentProxy.adjustTextPosition(byCharacterOffset: direction)
+                spaceAccumulator -= CGFloat(direction) * step
+                HapticManager.shared.selectionTap()
+            }
+        case .ended, .cancelled, .failed:
+            setTrackpadMode(false)
+            afterTextChange()
+        default:
+            break
+        }
+    }
+
+    func setTrackpadMode(_ on: Bool) {
+        for key in allKeys where key.kind != .space {
+            key.setLabelsDimmed(on)
+        }
+    }
+
+    // MARK: - Buffer / words
+
+    @discardableResult
+    func commitBuffer() -> String? {
+        guard !currentBuffer.isEmpty else { return nil }
+        let raw = currentBuffer
+        currentBuffer = ""
+        // case-insensitive: Tumi / TUMI / tumi একই ফল (T = t)
+        let folded = BanglaPhoneticEngine.foldCase(raw)
+        // AvroConverter: Banglish অভিধান -> Avro ইঞ্জিন -> অবৈধ যুক্তাক্ষর ঠিক
+        let converted = converter.convertWord(folded)
+        textDocumentProxy.insertText(converted)
+        learnedWords.record(word: converted, language: .bangla)
+        suggestionBar.clear()
+        return converted
+    }
+
+    /// English মোডে কার্সারের ঠিক আগের অসম্পূর্ণ শব্দ (শুধু ASCII অক্ষর/')
+    func currentEnglishPrefix() -> String {
+        let before = textDocumentProxy.documentContextBeforeInput ?? ""
+        var chars: [Character] = []
+        for character in before.reversed() {
+            if character.isASCII && (character.isLetter || character == "'") {
+                chars.append(character)
+            } else {
+                break
+            }
+        }
+        return String(chars.reversed())
+    }
+
+    func finishEnglishWord() {
+        let prefix = currentEnglishPrefix()
+        if prefix.count > 1 {
+            learnedWords.record(word: prefix, language: .english)
+        }
+    }
+
+    func insertSuggestedWord(_ word: String, replacing prefix: String, language: BanglaPhoneticEngine.Language) {
+        for _ in 0..<prefix.count {
+            textDocumentProxy.deleteBackward()
+        }
+        textDocumentProxy.insertText(word + " ")
+        learnedWords.record(word: word, language: language)
+    }
+
+    func afterTextChange() {
+        DispatchQueue.main.async { [weak self] in
+            self?.updateAutoShift()
+            self?.refreshSuggestions()
+        }
+    }
+
+    // MARK: - Auto-capitalization
+
+    /// অটো-শিফট শুধু ইংরেজি মোডে। বাংলা (Avro) মোডে কখনো নয়: সেখানে বড় হাতের অক্ষরের মানে ভিন্ন (T = ট), তাই
+    /// অটো-ক্যাপিটালাইজ ফোনেটিক টাইপ ভাঙত। বাংলা মোডে পুরোনো/বাসি `.once` (৩ সেকেন্ডের বেশি আগে চাপা) ও `.caps` সাফ হয়ে `.off` হয়;
+    /// ইউজার এইমাত্র হাতে Shift চাপলে সেটা থাকে।
+    func updateAutoShift() {
+        if isBanglaMode {
+            let manualIsFresh = Date().timeIntervalSince(lastShiftTap) < 3
+            if shiftState == .caps || (shiftState == .once && !manualIsFresh) {
+                shiftState = .off
+                updateShiftUI()
+            }
+            return
+        }
+        guard settings.autoCapitalization, page == .letters, shiftState == .off else { return }
+
+        let proxy = textDocumentProxy
+        let before = proxy.documentContextBeforeInput ?? ""
+        var shouldShift = false
+
+        switch proxy.autocapitalizationType ?? UITextAutocapitalizationType.none {
+        case .allCharacters:
+            shouldShift = true
+        case .words:
+            shouldShift = before.isEmpty || (before.last?.isWhitespace ?? false)
+        case .sentences:
+            shouldShift = isSentenceStart(before)
+        case .none:
+            shouldShift = false
+        @unknown default:
+            shouldShift = false
+        }
+
+        if shouldShift {
+            shiftState = .once
+            updateShiftUI()
+        }
+    }
+
+    func isSentenceStart(_ text: String) -> Bool {
+        if text.isEmpty { return true }
+        guard let last = text.last, last.isWhitespace else { return false }
+        if last == "\n" { return true }
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        guard let end = trimmed.last else { return true }
+        return end == "\n" || ".!?".contains(end)
+    }
+}

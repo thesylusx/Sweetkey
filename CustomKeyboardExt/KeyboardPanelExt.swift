@@ -1,0 +1,364 @@
+import UIKit
+
+// MARK: - সাজেশন, পেজ/ভাষা/প্যানেল, টোস্ট, হোস্ট অ্যাপ/ভয়েস, সব delegate
+// (KeyboardViewController.swift থেকে ৪ ডিসেম্বর ২০২৬-এ আলাদা করা; কোড অপরিবর্তিত, শুধু `private` সরানো)
+
+extension KeyboardViewController {
+
+    // MARK: - Suggestions
+
+    func refreshSuggestions() {
+        nonInsertable.removeAll()
+        aiOutputs.removeAll()
+
+        if isBanglaMode {
+            guard !currentBuffer.isEmpty else {
+                suggestionBar.clear()
+                return
+            }
+            let raw = currentBuffer
+            let folded = BanglaPhoneticEngine.foldCase(raw)
+            let converted = converter.convertWord(folded)
+            var list: [String] = [converted]
+            list += converter.dictionarySuggestions(for: folded, limit: 3)
+            list += learnedWords.suggestions(for: converted, language: .bangla)
+            var shown = unique(list, limit: 4)
+            if !shown.contains(raw) { shown.append(raw) }
+            suggestionBar.update(suggestions: shown)
+        } else {
+            let prefix = currentEnglishPrefix()
+            guard !prefix.isEmpty else {
+                suggestionBar.clear()
+                return
+            }
+            var list: [String] = [prefix]
+            list += learnedWords.suggestions(for: prefix, language: .english)
+            suggestionBar.update(suggestions: unique(list, limit: 4))
+        }
+    }
+
+    func unique(_ items: [String], limit: Int) -> [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+        for item in items where !item.isEmpty && !seen.contains(item) {
+            seen.insert(item)
+            result.append(item)
+            if result.count == limit { break }
+        }
+        return result
+    }
+
+    // MARK: - Page / language / panels
+
+    func switchPage(_ newPage: Page) {
+        commitBuffer()
+        page = newPage
+        rebuildKeys()
+        afterTextChange()
+    }
+
+    func toggleLanguage() {
+        commitBuffer()
+        isBanglaMode.toggle()
+        // বাংলা মোডে ঢুকলে শিফট সবসময় বন্ধ (ইংরেজি মোডের অটো-শিফট/caps সাথে আসতে পারে না)
+        if isBanglaMode { shiftState = .off }
+        rebuildKeys()
+        afterTextChange()
+    }
+
+    func showPanel(_ newPanel: Panel) {
+        commitBuffer()
+        panel = newPanel
+        clipboardBar.isHidden = true
+
+        keyStack.isHidden = (newPanel != .keys)
+        emojiPanel.isHidden = (newPanel != .emoji)
+        gifPanel.isHidden = (newPanel != .gif)
+        stickerPanel.isHidden = (newPanel != .sticker)
+        settingsPanel.isHidden = (newPanel != .settings)
+
+        switch newPanel {
+        case .gif:
+            gifPanel.panelWillShow()
+        case .sticker:
+            stickerPanel.reloadStickers()
+        case .settings:
+            settingsPanel.reloadValues()
+        default:
+            break
+        }
+        updateHeight()
+    }
+
+    func togglePanel(_ target: Panel) {
+        showPanel(panel == target ? .keys : target)
+    }
+
+    // MARK: - Toast
+
+    func showToast(_ message: String) {
+        toastLabel?.removeFromSuperview()
+
+        let label = UILabel()
+        label.text = "  \(message)  "
+        label.font = .systemFont(ofSize: 13, weight: .medium)
+        label.textColor = .white
+        label.backgroundColor = UIColor.black.withAlphaComponent(0.78)
+        label.layer.cornerRadius = 10
+        label.layer.masksToBounds = true
+        label.numberOfLines = 2
+        label.textAlignment = .center
+        label.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            label.topAnchor.constraint(equalTo: topStack.bottomAnchor, constant: 8),
+            label.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, constant: -24)
+        ])
+        toastLabel = label
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { [weak label] in
+            label?.removeFromSuperview()
+        }
+    }
+
+    // MARK: - Host app
+
+    /// কিবোর্ড এক্সটেনশন থেকে সরাসরি অ্যাপ খোলার সর্বোত্তম চেষ্টা (responder chain)।
+    /// iOS-এর বিভিন্ন ভার্সনে এটা কাজ নাও করতে পারে, তাই কলারে টোস্টে বলা হয়।
+    func openHostApp(_ urlString: String) {
+        guard let url = URL(string: urlString) else { return }
+
+        typealias OpenFunction = @convention(c) (AnyObject, Selector, URL, [UIApplication.OpenExternalURLOptionsKey: Any], ((Bool) -> Void)?) -> Void
+        let selector = NSSelectorFromString("openURL:options:completionHandler:")
+
+        var responder: UIResponder? = self
+        while let current = responder {
+            if current is UIApplication, current.responds(to: selector) {
+                if let implementation = current.method(for: selector) {
+                    let function = unsafeBitCast(implementation, to: OpenFunction.self)
+                    function(current, selector, url, [:], nil)
+                    return
+                }
+            }
+            responder = current.next
+        }
+        extensionContext?.open(url, completionHandler: nil)
+    }
+
+    func checkPendingVoiceText() {
+        guard let pending = SharedVoiceStore.peekPendingVoiceText(), !pending.isEmpty else { return }
+
+        let preview = pending.count > 140 ? String(pending.prefix(140)) + "…" : pending
+        let alert = UIAlertController(
+            title: "🎙️ Voice Input",
+            message: "ইনপুট বক্সে যোগ করবেন?\n\n\"\(preview)\"",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "যোগ করুন", style: .default) { [weak self] _ in
+            self?.textDocumentProxy.insertText(pending)
+            SharedVoiceStore.clearPending()
+            HapticManager.shared.success()
+        })
+        alert.addAction(UIAlertAction(title: "বাতিল", style: .cancel) { _ in
+            SharedVoiceStore.clearPending()
+        })
+
+        present(alert, animated: true)
+    }
+}
+
+// MARK: - Toolbar Delegate
+
+extension KeyboardViewController: KeyboardToolbarDelegate {
+
+    func toolbarDidTapEmoji() { togglePanel(.emoji) }
+    func toolbarDidTapGIF() { togglePanel(.gif) }
+    func toolbarDidTapSticker() { togglePanel(.sticker) }
+
+    func toolbarDidTapClipboard() {
+        if panel != .keys { showPanel(.keys) }
+
+        if clipboardBar.isHidden {
+            clipboard.refreshFromPasteboard()
+            let pinned = KeyboardSettings.pinnedTexts.map { pinPrefix + $0 }
+            clipboardBar.reload(with: pinned + clipboard.items)
+            clipboardBar.isHidden = false
+        } else {
+            clipboardBar.isHidden = true
+        }
+        updateHeight()
+    }
+
+    func toolbarDidTapAI() {
+        let source: String
+        if !currentBuffer.isEmpty {
+            source = currentBuffer
+        } else {
+            source = textDocumentProxy.documentContextBeforeInput ?? ""
+        }
+        guard !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+
+        if panel != .keys { showPanel(.keys) }
+        suggestionBar.showLoading()
+
+        aiService.rewrite(text: source) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.suggestionBar.hideLoading()
+                switch result {
+                case .success(let output):
+                    self.aiOutputs = [output]
+                    self.suggestionBar.update(suggestions: [output])
+                    HapticManager.shared.success()
+                case .failure(let error):
+                    let message = "⚠️ AI: \(error.localizedDescription)"
+                    self.nonInsertable = [message]
+                    self.suggestionBar.update(suggestions: [message])
+                    HapticManager.shared.error()
+                }
+            }
+        }
+    }
+
+    /// ⚙️ — অ্যাপ নয়, কিবোর্ডের ভেতরেই সেটিংস প্যানেল খোলে/বন্ধ করে
+    func toolbarDidTapSettings() {
+        if !clipboardBar.isHidden {
+            clipboardBar.isHidden = true
+        }
+        togglePanel(.settings)
+    }
+
+    func toolbarDidTapVoice() {
+        openHostApp("sweetkey://voice")
+        showToast("Sweetkey অ্যাপ না খুললে নিজে খুলে Voice Input চালু করুন")
+    }
+}
+
+// MARK: - Settings Panel Delegate
+
+extension KeyboardViewController: SettingsPanelDelegate {
+
+    func settingsPanelDidSelectTheme(_ id: String) {
+        ThemeManager.shared.currentThemeID = id
+        theme = ThemeManager.shared.currentTheme
+        applyTheme()
+        HapticManager.shared.selectionTap()
+    }
+
+    func settingsPanelDidToggleHaptics(_ enabled: Bool) {
+        ThemeManager.shared.hapticsEnabled = enabled
+        settings = KeyboardSettings.snapshot()
+        if enabled { HapticManager.shared.selectionTap() }
+    }
+
+    /// Keyboard Height / Font Size: মান KeyboardSettings-এ সেভ হয়ে গেছে; এখানে সাথে সাথে কিবোর্ডে প্রয়োগ হয়
+    /// (উচ্চতা -> updateHeight, ফন্ট সাইজ বদলালে -> rebuildKeys; দুটোই reloadSettings-এর ভেতরে)
+    func settingsPanelDidChangeLayout() {
+        reloadSettings()
+        HapticManager.shared.selectionTap()
+    }
+
+    func settingsPanelDidReport(_ message: String) {
+        showToast(message)
+    }
+
+    func settingsPanelDidRequestClose() {
+        showPanel(.keys)
+    }
+}
+
+// MARK: - Suggestion Bar Delegate
+
+extension KeyboardViewController: SuggestionBarDelegate {
+
+    func suggestionBarDidSelect(_ suggestion: String) {
+        if nonInsertable.contains(suggestion) {
+            nonInsertable.removeAll()
+            refreshSuggestions()
+            return
+        }
+        HapticManager.shared.keyTap()
+
+        // AI-এর উত্তর: কিছু মোছা ছাড়া কার্সারে বসাবে
+        if aiOutputs.contains(suggestion) {
+            aiOutputs.removeAll()
+            currentBuffer = ""
+            textDocumentProxy.insertText(suggestion)
+            afterTextChange()
+            return
+        }
+
+        if isBanglaMode {
+            let raw = currentBuffer
+            currentBuffer = ""
+            let language: BanglaPhoneticEngine.Language = (!raw.isEmpty && suggestion == raw) ? .english : .bangla
+            insertSuggestedWord(suggestion, replacing: "", language: language)
+        } else {
+            insertSuggestedWord(suggestion, replacing: currentEnglishPrefix(), language: .english)
+        }
+        afterTextChange()
+    }
+}
+
+// MARK: - Panel Delegates
+
+extension KeyboardViewController: EmojiPanelDelegate {
+    func emojiPanelDidSelect(_ emoji: String) { textDocumentProxy.insertText(emoji) }
+    func emojiPanelDidRequestBackspace() { textDocumentProxy.deleteBackward() }
+    func emojiPanelDidRequestSwitchToABC() { showPanel(.keys) }
+    func emojiPanelDidRequestSpace() { textDocumentProxy.insertText(" ") }
+}
+
+extension KeyboardViewController: GIFPanelDelegate {
+
+    func gifPanelDidSelect(data: Data, url: String) {
+        UIPasteboard.general.setData(data, forPasteboardType: "com.compuserve.gif")
+        showPanel(.keys)
+        showToast("GIF কপি হয়েছে — টেক্সট বক্সে Paste করুন")
+    }
+
+    func gifPanelDidRequestSwitchToABC() { showPanel(.keys) }
+
+    func gifPanelRequestQueryText() -> String {
+        if isBanglaMode && !currentBuffer.isEmpty { return currentBuffer }
+        let before = textDocumentProxy.documentContextBeforeInput ?? ""
+        return String(before.suffix(40)).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    func gifPanelDidReport(_ message: String) { showToast(message) }
+}
+
+extension KeyboardViewController: StickerPanelDelegate {
+
+    func stickerPanelDidSelect(image: UIImage) {
+        if let png = image.pngData() {
+            UIPasteboard.general.setData(png, forPasteboardType: "public.png")
+        } else {
+            UIPasteboard.general.image = image
+        }
+        showPanel(.keys)
+        showToast("স্টিকার কপি হয়েছে — টেক্সট বক্সে Paste করুন")
+    }
+
+    func stickerPanelDidRequestSwitchToABC() { showPanel(.keys) }
+}
+
+extension KeyboardViewController: ClipboardHistoryBarDelegate {
+
+    func clipboardBarDidSelect(_ text: String) {
+        let output = text.hasPrefix(pinPrefix) ? String(text.dropFirst(pinPrefix.count)) : text
+        if isBanglaMode { commitBuffer() }
+        textDocumentProxy.insertText(output)
+        clipboardBar.isHidden = true
+        updateHeight()
+        HapticManager.shared.success()
+        afterTextChange()
+    }
+
+    func clipboardBarDidRequestClear() {
+        clipboard.clear()
+        let pinned = KeyboardSettings.pinnedTexts.map { pinPrefix + $0 }
+        clipboardBar.reload(with: pinned)
+    }
+}
