@@ -1,4 +1,5 @@
 import UIKit
+import os
 
 protocol SettingsPanelDelegate: AnyObject {
     func settingsPanelDidSelectTheme(_ id: String)
@@ -36,6 +37,9 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
     private let fontLabel = UILabel()
     private let fontValueLabel = UILabel()
     private let fontSlider = UISlider()
+
+    private let resetLearnedButton = UIButton(type: .system)
+    private let diagnosticLabel = UILabel()
 
     private struct ToggleRow {
         let label: UILabel
@@ -110,6 +114,13 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
         addToggle("Key Preview (কী পপআপ)", relayout: true,
                   read: { KeyboardSettings.showKeyPreview },
                   write: { KeyboardSettings.defaults.set($0, forKey: KeyboardSettings.Key.showKeyPreview.rawValue) })
+        // ডিফল্ট বন্ধ: কী না থাকলে false (KeyboardSettings.autoCorrect-এর ডিফল্ট true, তাই সরাসরি defaults পড়া হয়)
+        addToggle("Auto-correct (স্পেসে কড়া সংশোধন)", relayout: false,
+                  read: { KeyboardSettings.defaults.bool(forKey: KeyboardSettings.Key.autoCorrect.rawValue) },
+                  write: { value in
+                      KeyboardSettings.defaults.set(value, forKey: KeyboardSettings.Key.autoCorrect.rawValue)
+                      AvroConverter.autoCorrectEnabled = value
+                  })
 
         // Keyboard Height
         heightLabel.text = "Keyboard Height"
@@ -134,6 +145,18 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
         // API key ফিল্ড
         addKeyRow(title: "GIPHY API Key")
         addKeyRow(title: "Gemini API Key")
+
+        // শেখা শব্দ মুছুন
+        resetLearnedButton.setTitle("🗑 শেখা শব্দ মুছুন", for: .normal)
+        resetLearnedButton.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
+        resetLearnedButton.contentHorizontalAlignment = .leading
+        resetLearnedButton.addTarget(self, action: #selector(resetLearnedTapped), for: .touchUpInside)
+        contentStack.addArrangedSubview(resetLearnedButton)
+
+        // ডায়াগনস্টিক
+        diagnosticLabel.font = .systemFont(ofSize: 12)
+        diagnosticLabel.numberOfLines = 0
+        contentStack.addArrangedSubview(diagnosticLabel)
 
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         scrollView.keyboardDismissMode = .onDrag
@@ -244,6 +267,8 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
         titleLabel.textColor = theme.keyText
         themeLabel.textColor = theme.toolbarText
         closeButton.setTitleColor(theme.accentColor, for: .normal)
+        resetLearnedButton.setTitleColor(theme.accentColor, for: .normal)
+        diagnosticLabel.textColor = theme.toolbarText
 
         for row in toggleRows {
             row.label.textColor = theme.keyText
@@ -300,6 +325,24 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
         for (index, row) in keyRows.enumerated() where !row.field.isFirstResponder {
             row.field.text = storedKey(index)
         }
+
+        updateDiagnostics()
+    }
+
+    /// শব্দতালিকা লোড হয়েছে কি না ও কিবোর্ড এক্সটেনশনের বাকি মেমোরি (OS-এর সীমার ভেতরে)
+    private func updateDiagnostics() {
+        let loader = DictionaryLoader.shared
+        loader.preloadInBackground()
+        let dictionaryText: String
+        if !loader.isLoaded {
+            dictionaryText = "⏳ শব্দতালিকা লোড হচ্ছে…"
+        } else if loader.wordCount == 0 {
+            dictionaryText = "⚠️ শব্দতালিকা খালি বা ফাইল পাওয়া যায়নি"
+        } else {
+            dictionaryText = "✅ শব্দতালিকা: \(loader.wordCount) শব্দ"
+        }
+        let megabytes = os_proc_available_memory() / (1024 * 1024)
+        diagnosticLabel.text = dictionaryText + "\nবাকি মেমোরি ≈ \(megabytes) MB"
     }
 
     private func updateValueLabels() {
@@ -367,6 +410,13 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
         KeyboardSettings.heightScale = height
         KeyboardSettings.fontScale = font
         delegate?.settingsPanelDidChangeLayout()
+    }
+
+    /// শেখা শব্দ (বাংলা ও ইংরেজি) স্টোরেজ থেকে মুছে মেমোরির তালিকাও খালি করে
+    @objc private func resetLearnedTapped() {
+        KeyboardSettings.defaults.removeObject(forKey: LearnedWordsManager.defaultsKey)
+        NotificationCenter.default.post(name: LearnedWordsManager.didResetNotification, object: nil)
+        delegate?.settingsPanelDidReport("শেখা শব্দ মুছে গেছে")
     }
 
     /// প্রতিটি অক্ষরে নীরবে সেভ হয়; টোস্ট দেখায় শেষ হলে/পেস্টে

@@ -212,6 +212,9 @@ final class KeyboardViewController: UIInputViewController {
 
     /// সেভ করা সেটিংস (কিবোর্ডের লোকাল স্টোরেজ) পড়ে প্রয়োগ করে
     func reloadSettings() {
+        // স্পেসে অটো-কারেক্ট: ডিফল্ট বন্ধ (কী না থাকলে false); ⚙️ প্যানেলের টগল এটা লেখে
+        AvroConverter.autoCorrectEnabled = KeyboardSettings.defaults.bool(forKey: KeyboardSettings.Key.autoCorrect.rawValue)
+
         let newSettings = KeyboardSettings.snapshot()
         let newTheme = ThemeManager.shared.currentTheme
         let layoutChanged = newSettings.showNumberRow != settings.showNumberRow

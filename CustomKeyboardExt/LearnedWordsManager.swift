@@ -1,10 +1,31 @@
 import Foundation
 
 final class LearnedWordsManager {
-    private let storageKey = "sweetkey.learnedWords"
+    /// ⚙️ প্যানেলের "শেখা শব্দ মুছুন" এই নোটিফিকেশন পাঠায়; ম্যানেজার মেমোরি থেকেও খালি করে (নইলে পরের save-এ পুরোনো শব্দ ফিরে আসত)
+    static let didResetNotification = Notification.Name("sweetkey.learnedWords.didReset")
+    static let defaultsKey = "sweetkey.learnedWords"
+
+    private let storageKey = LearnedWordsManager.defaultsKey
     private let maxWordsPerLanguage = 500
     private var banglaWords: [String: Int] = [:]
     private var englishWords: [String: Int] = [:]
+    private var resetObserver: NSObjectProtocol?
+
+    init() {
+        resetObserver = NotificationCenter.default.addObserver(
+            forName: LearnedWordsManager.didResetNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.load()
+        }
+    }
+
+    deinit {
+        if let observer = resetObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
 
     /// সবসময় KeyboardSettings.defaults থেকে পড়ে (App Group না থাকলে লোকাল মোড)
     func load() {

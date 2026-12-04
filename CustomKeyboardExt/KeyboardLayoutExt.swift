@@ -1,7 +1,7 @@
 import UIKit
 
 // MARK: - কী-র সারি, কী বানানো, callout, কী-টাচ, শিফট UI
-// (KeyboardViewController.swift থেকে ৪ ডিসেম্বর ২০২৬-এ আলাদা করা; কোড অপরিবর্তিত, শুধু `private` সরানো)
+// (KeyboardViewController.swift থেকে ৪ ডিসেম্বর ২০২৬-এ আলাদা করা; নিচের সারি ৪ ডিসেম্বর ২০২৬-এ নতুন সাজে)
 
 extension KeyboardViewController {
 
@@ -72,15 +72,16 @@ extension KeyboardViewController {
         return result
     }
 
+    /// নিচের সারি (বাম থেকে ডানে): ১২৩ · ইমোজি · কমা · 🌐 (ভাষা বদল) · স্পেস · দাঁড়ি/ডট · রিটার্ন
+    /// ইমোজি বাটন লুকানো থাকলে ইমোজি বাদ, স্পেস একটু চওড়া। ইমেইল/URL ফিল্ডে আলাদা সারি।
     func letterBottomRow() -> [KeySpec] {
-        let langTitle = isBanglaMode ? "বাং" : "EN"
         let punctuation = isBanglaMode ? "।" : "."
 
         if context == .email || context == .url {
             let special = (context == .email) ? "@" : "/"
             return [
                 KeySpec(id: "123", title: "123", weight: 1.3, kind: .function),
-                KeySpec(id: "lang", title: langTitle, weight: 1.0, kind: .function),
+                KeySpec(id: "lang", symbol: "globe", weight: 1.0, kind: .function),
                 KeySpec(id: special, weight: 1.0, kind: .symbol),
                 KeySpec(id: "space", weight: 3.0, kind: .space),
                 KeySpec(id: ".", weight: 1.0, kind: .symbol),
@@ -89,16 +90,15 @@ extension KeyboardViewController {
             ]
         }
 
-        var row: [KeySpec] = [
-            KeySpec(id: "123", title: "123", weight: 1.3, kind: .function),
-            KeySpec(id: "lang", title: langTitle, weight: 1.0, kind: .function)
-        ]
+        var row: [KeySpec] = [KeySpec(id: "123", title: "123", weight: 1.3, kind: .function)]
         if !settings.hideEmojiButton {
             row.append(KeySpec(id: "emoji", symbol: "face.smiling", weight: 1.0, kind: .function))
         }
-        row.append(KeySpec(id: "space", weight: settings.hideEmojiButton ? 4.6 : 3.6, kind: .space))
+        row.append(KeySpec(id: ",", weight: 1.0, kind: .symbol))
+        row.append(KeySpec(id: "lang", symbol: "globe", weight: 1.0, kind: .function))
+        row.append(KeySpec(id: "space", weight: settings.hideEmojiButton ? 4.2 : 3.2, kind: .space))
         row.append(KeySpec(id: punctuation, weight: 1.0, kind: .symbol))
-        row.append(returnSpec(weight: 2.1))
+        row.append(returnSpec(weight: 2.0))
         return row
     }
 
