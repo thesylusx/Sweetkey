@@ -88,19 +88,97 @@ enum BanglaConjunctRules {
     }
 }
 
+// MARK: - কড়া ফাজি ম্যাচ (শুধু সাজেশন বারের জন্য)
+
+/// `BanglaFuzzyMatcher`-এর ধ্বনি-সরলীকরণ ও ওজনযুক্ত দূরত্ব ব্যবহার করে, কিন্তু অনেক কড়া নিয়মে — যাতে সাজেশন বারে সম্পর্কহীন শব্দ না আসে:
+/// - ইনপুট ও কমন-শব্দের সরলীকৃত দৈর্ঘ্য সমান হতে হবে (৭+ অক্ষরের শব্দে সর্বোচ্চ ১ তফাত);
+/// - ৩ বা কম অক্ষরে শুধু হুবহু মিল (দূরত্ব ০); ৪–৬ অক্ষরে দূরত্ব ≤ ০.৫ (পাশের কী বা জায়গা-বদল, যেমন larini → parini);
+///   ৭+ অক্ষরে ≤ ১.০।
+/// তাই `mitar` → মিথ্যা বা `likhle` → লাইক-এর মতো ছোট-শব্দের আলগা মিল আর আসে না।
+private enum TightFuzzy {
+
+    private struct Candidate {
+        let chars: [Character]
+        let word: String
+        let rank: Int
+    }
+
+    private static let candidates: [Candidate] = {
+        var list: [Candidate] = []
+        var rank = 0
+
+        for token in BanglaCommonWords.raw.split(whereSeparator: { $0.isWhitespace }) {
+            let parts = token.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: true)
+            guard parts.count == 2 else { continue }
+            let chars = Array(BanglaFuzzyMatcher.normalize(String(parts[0])))
+            guard !chars.isEmpty else { continue }
+            list.append(Candidate(chars: chars, word: String(parts[1]), rank: rank))
+            rank += 1
+        }
+
+        for (english, bangla) in BanglishDictionary.allPairs() {
+            let chars = Array(BanglaFuzzyMatcher.normalize(english))
+            guard !chars.isEmpty else { continue }
+            list.append(Candidate(chars: chars, word: bangla, rank: rank))
+            rank += 1
+        }
+        return list
+    }()
+
+    static func suggestions(for typed: String, limit: Int) -> [String] {
+        guard limit > 0 else { return [] }
+        let input = Array(BanglaFuzzyMatcher.normalize(typed))
+        guard input.count >= 3, input.allSatisfy({ $0.isASCII && $0.isLetter }) else { return [] }
+
+        var matches: [(cost: Double, rank: Int, word: String)] = []
+        for candidate in candidates {
+            let length = candidate.chars.count
+            let difference = abs(length - input.count)
+            let longWord = input.count >= 7 && length >= 7
+            if difference > (longWord ? 1 : 0) { continue }
+
+            let allowed: Double
+            if input.count <= 3 {
+                allowed = 0
+            } else if input.count <= 6 {
+                allowed = 0.5
+            } else {
+                allowed = 1.0
+            }
+
+            let cost = BanglaFuzzyMatcher.distance(input, candidate.chars)
+            if cost <= allowed {
+                matches.append((cost, candidate.rank, candidate.word))
+            }
+        }
+
+        matches.sort { first, second in
+            if first.cost != second.cost { return first.cost < second.cost }
+            return first.rank < second.rank
+        }
+
+        var result: [String] = []
+        for match in matches where !result.contains(match.word) {
+            result.append(match.word)
+            if result.count == limit { break }
+        }
+        return result
+    }
+}
+
 // MARK: - একীভূত কনভার্টার
 
 /// কিবোর্ড ও ভয়েস দুটোই এটা ব্যবহার করে। ক্রম (`convertWord`):
+/// ০) অভিধান-অগ্রাধিকার: শুধু প্রথম অক্ষর বড় হাতের হলে (যেমন `Tumi`) অভিধানের শব্দ জেতে — `Tumi` = `তুমি`; `টুমি` চাইলে সাজেশন বার থেকে বাছুন
 /// ১) Banglish অভিধান (default → ডিফল্ট) + `loanExtras` (auto → অটো, mobile → মোবাইল)
-/// ২) অভিধান-অগ্রাধিকার: শুধু প্রথম অক্ষর বড় হাতের হলে (auto-capitalize, যেমন `Tumi`) অভিধানের শব্দ জেতে — `Tumi` = `তুমি`, `টুমি` নয়
-/// ৩) Avro ইঞ্জিন (+ অবৈধ যুক্তাক্ষর ঠিক)
-/// ৪) স্বয়ংক্রিয় সংশোধন (স্পেস/কমিট): ভুল বানান হলে ফাজি ম্যাচ বা শব্দতালিকার (DictionaryLoader) নিকটতম শব্দ
+/// ২) Avro ইঞ্জিন (+ অবৈধ যুক্তাক্ষর ঠিক) — **এটাই চূড়ান্ত ফল; স্পেসে আর কিছু বদলানো হয় না**
+/// স্বয়ংক্রিয় সংশোধন (`autoCorrectEnabled`) ডিফল্টে **বন্ধ**। কোনো শব্দ বদলাতে চাইলে ইউজার সাজেশন বারের শব্দে ট্যাপ করবেন।
 final class AvroConverter {
 
     private let engine = BanglaPhoneticEngine()
 
-    /// false করলে স্বয়ংক্রিয় সংশোধন বন্ধ (ডিফল্ট: চালু)
-    static var autoCorrectEnabled = true
+    /// true করলে স্পেস/কমিটে ভুল বানানের সংশোধন চালু হয় (ডিফল্ট: বন্ধ — Avro-র ফল যেমন আছে তেমন থাকে)
+    static var autoCorrectEnabled = false
 
     /// সবসময় (ছোট হাতে লিখলেও) প্রযোজ্য লোনওয়ার্ড
     private static let loanExtras: [String: String] = [
@@ -137,7 +215,7 @@ final class AvroConverter {
         DictionaryLoader.shared.preloadInBackground()
     }
 
-    /// একটি শব্দ রূপান্তর (কিবোর্ডের স্পেস/সাজেশন কমিট এটা ডাকে — স্বয়ংক্রিয় সংশোধন সহ)
+    /// একটি শব্দ রূপান্তর (কিবোর্ডের স্পেস/সাজেশন কমিট এটা ডাকে)
     func convertWord(_ raw: String) -> String {
         return convert(raw, autoCorrect: AvroConverter.autoCorrectEnabled)
     }
@@ -145,20 +223,20 @@ final class AvroConverter {
     private func convert(_ raw: String, autoCorrect: Bool) -> String {
         guard !raw.isEmpty else { return raw }
 
-        // ১) Banglish লোনওয়ার্ড অভিধান
-        if let loanWord = BanglishDictionary.lookup(raw) { return loanWord }
-        if onlyFirstLetterCapital(raw), let extra = AvroConverter.loanExtras[raw.lowercased()] { return extra }
-
-        // ২) অভিধান-অগ্রাধিকার: ফোনেটিক নিয়ম (T = ট) এর আগে
+        // ০) অভিধান-অগ্রাধিকার: ফোনেটিক নিয়ম (T = ট) এর আগে — Tumi = তুমি
         if raw != raw.lowercased(), onlyFirstLetterCapital(raw),
            let known = AvroConverter.priorityWords[raw.lowercased()] {
             return known
         }
 
-        // ৩) Avro ফোনেটিক ইঞ্জিন
+        // ১) Banglish লোনওয়ার্ড অভিধান
+        if let loanWord = BanglishDictionary.lookup(raw) { return loanWord }
+        if onlyFirstLetterCapital(raw), let extra = AvroConverter.loanExtras[raw.lowercased()] { return extra }
+
+        // ২) Avro ফোনেটিক ইঞ্জিন
         let converted = BanglaConjunctRules.fix(engine.convert(raw, language: .bangla))
 
-        // ৪) স্বয়ংক্রিয় সংশোধন
+        // ঐচ্ছিক (ডিফল্ট বন্ধ) সংশোধন
         if autoCorrect, let corrected = autoCorrected(raw: raw, converted: converted) {
             return corrected
         }
@@ -185,55 +263,50 @@ final class AvroConverter {
         return direct != plain
     }
 
-    /// ভুল বানান হলে সবচেয়ে কাছের শব্দ; ঠিক থাকলে বা ভরসা না থাকলে nil (তখন ফোনেটিক ফলই থাকে)
+    /// (শুধু `autoCorrectEnabled = true` হলে) কড়া ধ্বনি-মিল থাকলে সেই শব্দ; নইলে nil (ফোনেটিক ফলই থাকে)।
+    /// শব্দতালিকার "নিকটতম শব্দ" দিয়ে আর বদলানো হয় না — তাতে পারিনি → পাণিনি-র মতো ভুল হতো।
     private func autoCorrected(raw: String, converted: String) -> String? {
         let letters = Array(raw)
         guard letters.count >= 4, letters.allSatisfy({ $0.isASCII && $0.isLetter }) else { return nil }
         guard onlyFirstLetterCapital(raw) else { return nil }
         guard containsBangla(converted) else { return nil }
 
-        // ইঞ্জিনের অভিধানের শব্দ বা শব্দতালিকার শব্দ ঠিকই আছে
         if isEngineDictionaryWord(raw) { return nil }
         if DictionaryLoader.shared.contains(converted) { return nil }
 
-        // ক) ধ্বনি-ভিত্তিক ফাজি ম্যাচ (larini → পারিনি, bool → ভুল)
-        if let fuzzy = BanglaFuzzyMatcher.suggestions(for: raw, limit: 1).first, fuzzy != converted {
+        if let fuzzy = TightFuzzy.suggestions(for: raw, limit: 1).first, fuzzy != converted {
             return fuzzy
-        }
-
-        // খ) বাংলা শব্দতালিকায় নিকটতম শব্দ (দূরত্ব ১)
-        if converted.unicodeScalars.count >= 4,
-           let near = DictionaryLoader.shared.nearestWord(to: converted, maxDistance: 1),
-           near != converted {
-            return near
         }
         return nil
     }
 
-    /// সাজেশন: Banglish অভিধান (প্রিফিক্স) + ইঞ্জিনের অভিধান + ফাজি ম্যাচ (larini → পারিনি, bool → ভুল) + শব্দতালিকার নিকটতম শব্দ।
-    /// ফাজি ম্যাচের জন্য অন্তত একটি জায়গা সংরক্ষিত থাকে, যাতে প্রিফিক্স সাজেশনের ভিড়ে সংশোধন হারিয়ে না যায়।
+    /// `Tumi`-র মতো শব্দে অভিধানের ফল (তুমি) প্রধান; ফোনেটিক বিকল্প (টুমি) সাজেশন বারে দেখানোর জন্য
+    private func capitalPhoneticAlternative(for raw: String) -> String? {
+        guard let first = raw.first, first.isUppercase, onlyFirstLetterCapital(raw),
+              AvroConverter.priorityWords[raw.lowercased()] != nil else { return nil }
+        let phonetic = BanglaConjunctRules.fix(engine.convert(raw, language: .bangla))
+        return containsBangla(phonetic) ? phonetic : nil
+    }
+
+    /// সাজেশন: Banglish অভিধান (প্রিফিক্স) + ইঞ্জিনের অভিধান + কড়া ধ্বনি-মিল (larini → পারিনি) + (Tumi হলে) ফোনেটিক বিকল্প (টুমি)।
+    /// একটি জায়গা সংরক্ষিত থাকে যাতে প্রিফিক্স সাজেশনের ভিড়ে ধ্বনি-মিল হারিয়ে না যায়। সম্পর্কহীন শব্দ আর যোগ হয় না।
     func dictionarySuggestions(for prefix: String, limit: Int = 3) -> [String] {
         var base = BanglishDictionary.suggestions(for: prefix, limit: limit)
         for item in engine.dictionarySuggestions(for: prefix, limit: limit) {
             if !base.contains(item) { base.append(item) }
         }
 
-        var fuzzy = BanglaFuzzyMatcher.suggestions(for: prefix, limit: 2)
-        if fuzzy.isEmpty, prefix.count >= 4, prefix.allSatisfy({ $0.isASCII && $0.isLetter }) {
-            let phonetic = BanglaConjunctRules.fix(engine.convert(BanglaPhoneticEngine.foldCase(prefix), language: .bangla))
-            if containsBangla(phonetic),
-               let near = DictionaryLoader.shared.nearestWord(to: phonetic, maxDistance: 1),
-               near != phonetic {
-                fuzzy = [near]
-            }
+        var extras = TightFuzzy.suggestions(for: prefix, limit: 2)
+        if let alternative = capitalPhoneticAlternative(for: prefix), !extras.contains(alternative) {
+            extras.append(alternative)
         }
-        let reserved = fuzzy.isEmpty ? 0 : 1
+        let reserved = extras.isEmpty ? 0 : 1
 
         var result: [String] = []
         for item in base where result.count < limit - reserved && !result.contains(item) {
             result.append(item)
         }
-        for item in fuzzy where result.count < limit && !result.contains(item) {
+        for item in extras where result.count < limit && !result.contains(item) {
             result.append(item)
         }
         for item in base where result.count < limit && !result.contains(item) {

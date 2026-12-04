@@ -3,7 +3,7 @@ import UIKit
 protocol SettingsPanelDelegate: AnyObject {
     func settingsPanelDidSelectTheme(_ id: String)
     func settingsPanelDidToggleHaptics(_ enabled: Bool)
-    /// Keyboard Height / Font Size স্লাইডার ছাড়ার পর (মান আগেই KeyboardSettings-এ সেভ হয়ে গেছে)
+    /// Height/Font স্লাইডার বা Number Row / Hide Emoji / Key Preview টগলের পর (মান আগেই সেভ হয়ে গেছে)
     func settingsPanelDidChangeLayout()
     /// ছোট বার্তা (টোস্টে দেখানোর জন্য), যেমন GIPHY key সেভ হয়েছে
     func settingsPanelDidReport(_ message: String)
@@ -11,7 +11,8 @@ protocol SettingsPanelDelegate: AnyObject {
 }
 
 /// কিবোর্ডের ভেতরের সেটিংস প্যানেল (App Group না থাকায় অ্যাপ নয়, কিবোর্ডেই সেটিংস বদলায়)।
-/// সব মান সেভ হয় KeyboardSettings-এর মাধ্যমে (App Group না থাকলে UserDefaults.standard-এ)।
+/// সব মান সেভ হয় KeyboardSettings-এর মাধ্যমে (UserDefaults.standard)।
+/// গুরুত্বপূর্ণ: Host App-এর টগল কিবোর্ডে পৌঁছায় না (আলাদা স্টোরেজ) — Number Row ইত্যাদি এই প্যানেল থেকেই চালু করতে হয়।
 final class SettingsPanel: UIView, UITextFieldDelegate {
 
     weak var delegate: SettingsPanelDelegate?
@@ -26,8 +27,6 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
 
     private let themeLabel = UILabel()
     private let themeControl = UISegmentedControl(items: ["Dark", "Light", "Neon"])
-    private let hapticsLabel = UILabel()
-    private let hapticsSwitch = UISwitch()
     private let themeIDs = ["dark", "light", "neon"]
 
     private let heightLabel = UILabel()
@@ -38,9 +37,23 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
     private let fontValueLabel = UILabel()
     private let fontSlider = UISlider()
 
-    private let giphyLabel = UILabel()
-    private let giphyField = UITextField()
-    private let pasteButton = UIButton(type: .system)
+    private struct ToggleRow {
+        let label: UILabel
+        let toggle: UISwitch
+        let read: () -> Bool
+        let write: (Bool) -> Void
+        let relayout: Bool
+    }
+    private var toggleRows: [ToggleRow] = []
+
+    /// ০ = GIPHY, ১ = Gemini
+    private struct KeyRow {
+        let label: UILabel
+        let field: UITextField
+        let paste: UIButton
+        let title: String
+    }
+    private var keyRows: [KeyRow] = []
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -70,22 +83,33 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
         header.translatesAutoresizingMaskIntoConstraints = false
         addSubview(header)
 
+        contentStack.axis = .vertical
+        contentStack.spacing = 14
+        contentStack.translatesAutoresizingMaskIntoConstraints = false
+
         // থিম
         themeLabel.text = "থিম"
         themeLabel.font = .systemFont(ofSize: 14, weight: .medium)
         themeControl.addTarget(self, action: #selector(themeChanged), for: .valueChanged)
+        contentStack.addArrangedSubview(themeLabel)
+        contentStack.addArrangedSubview(themeControl)
 
-        // হ্যাপটিক
-        hapticsLabel.text = "হ্যাপটিক (কী চাপলে কম্পন)"
-        hapticsLabel.font = .systemFont(ofSize: 15, weight: .medium)
-        hapticsLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        hapticsSwitch.addTarget(self, action: #selector(hapticsChanged), for: .valueChanged)
-
-        let hapticsRow = UIStackView(arrangedSubviews: [hapticsLabel, hapticsSwitch])
-        hapticsRow.axis = .horizontal
-        hapticsRow.alignment = .center
-        hapticsRow.distribution = .fill
-        hapticsRow.spacing = 8
+        // টগল
+        addToggle("হ্যাপটিক (কী চাপলে কম্পন)", relayout: false,
+                  read: { ThemeManager.shared.hapticsEnabled },
+                  write: { [weak self] value in self?.delegate?.settingsPanelDidToggleHaptics(value) })
+        addToggle("Sound (কী-ক্লিক শব্দ)", relayout: false,
+                  read: { KeyboardSettings.soundEnabled },
+                  write: { KeyboardSettings.soundEnabled = $0 })
+        addToggle("Number Row (সংখ্যার সারি)", relayout: true,
+                  read: { KeyboardSettings.showNumberRow },
+                  write: { KeyboardSettings.defaults.set($0, forKey: KeyboardSettings.Key.showNumberRow.rawValue) })
+        addToggle("Hide Emoji Button", relayout: true,
+                  read: { KeyboardSettings.hideEmojiButton },
+                  write: { KeyboardSettings.defaults.set($0, forKey: KeyboardSettings.Key.hideEmojiButton.rawValue) })
+        addToggle("Key Preview (কী পপআপ)", relayout: true,
+                  read: { KeyboardSettings.showKeyPreview },
+                  write: { KeyboardSettings.defaults.set($0, forKey: KeyboardSettings.Key.showKeyPreview.rawValue) })
 
         // Keyboard Height
         heightLabel.text = "Keyboard Height"
@@ -95,6 +119,7 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
         heightSlider.maximumValue = 1.2
         heightSlider.addTarget(self, action: #selector(sliderMoved), for: .valueChanged)
         heightSlider.addTarget(self, action: #selector(sliderCommitted), for: [.touchUpInside, .touchUpOutside, .touchCancel])
+        contentStack.addArrangedSubview(makeSliderBlock(title: heightLabel, value: heightValueLabel, slider: heightSlider))
 
         // Font Size
         fontLabel.text = "Font Size"
@@ -104,49 +129,11 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
         fontSlider.maximumValue = 1.3
         fontSlider.addTarget(self, action: #selector(sliderMoved), for: .valueChanged)
         fontSlider.addTarget(self, action: #selector(sliderCommitted), for: [.touchUpInside, .touchUpOutside, .touchCancel])
-
-        // GIPHY API Key
-        giphyLabel.text = "GIPHY API Key"
-        giphyLabel.font = .systemFont(ofSize: 14, weight: .medium)
-
-        giphyField.placeholder = "GIPHY API Key"
-        giphyField.font = .systemFont(ofSize: 14)
-        giphyField.borderStyle = .none
-        giphyField.layer.cornerRadius = 8
-        giphyField.layer.masksToBounds = true
-        giphyField.autocorrectionType = .no
-        giphyField.autocapitalizationType = .none
-        giphyField.spellCheckingType = .no
-        giphyField.returnKeyType = .done
-        giphyField.clearButtonMode = .whileEditing
-        giphyField.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 10))
-        giphyField.leftViewMode = .always
-        giphyField.delegate = self
-        giphyField.addTarget(self, action: #selector(giphyEditingChanged), for: .editingChanged)
-
-        pasteButton.setTitle("Paste", for: .normal)
-        pasteButton.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
-        pasteButton.setContentHuggingPriority(.required, for: .horizontal)
-        pasteButton.setContentCompressionResistancePriority(.required, for: .horizontal)
-        pasteButton.addTarget(self, action: #selector(pasteTapped), for: .touchUpInside)
-
-        let giphyRow = UIStackView(arrangedSubviews: [giphyField, pasteButton])
-        giphyRow.axis = .horizontal
-        giphyRow.alignment = .center
-        giphyRow.distribution = .fill
-        giphyRow.spacing = 10
-
-        // স্ট্যাক জোড়া
-        contentStack.axis = .vertical
-        contentStack.spacing = 14
-        contentStack.translatesAutoresizingMaskIntoConstraints = false
-        contentStack.addArrangedSubview(themeLabel)
-        contentStack.addArrangedSubview(themeControl)
-        contentStack.addArrangedSubview(hapticsRow)
-        contentStack.addArrangedSubview(makeSliderBlock(title: heightLabel, value: heightValueLabel, slider: heightSlider))
         contentStack.addArrangedSubview(makeSliderBlock(title: fontLabel, value: fontValueLabel, slider: fontSlider))
-        contentStack.addArrangedSubview(giphyLabel)
-        contentStack.addArrangedSubview(giphyRow)
+
+        // API key ফিল্ড
+        addKeyRow(title: "GIPHY API Key")
+        addKeyRow(title: "Gemini API Key")
 
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         scrollView.keyboardDismissMode = .onDrag
@@ -170,9 +157,71 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
             contentStack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor, constant: -12),
             contentStack.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor, constant: -24),
 
-            themeControl.heightAnchor.constraint(equalToConstant: 36),
-            giphyField.heightAnchor.constraint(equalToConstant: 40)
+            themeControl.heightAnchor.constraint(equalToConstant: 36)
         ])
+    }
+
+    private func addToggle(_ title: String, relayout: Bool, read: @escaping () -> Bool, write: @escaping (Bool) -> Void) {
+        let label = UILabel()
+        label.text = title
+        label.font = .systemFont(ofSize: 15, weight: .medium)
+        label.numberOfLines = 0
+        label.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        let toggle = UISwitch()
+        let index = toggleRows.count
+        toggle.addAction(UIAction { [weak self] _ in self?.toggleChanged(index) }, for: .valueChanged)
+        toggleRows.append(ToggleRow(label: label, toggle: toggle, read: read, write: write, relayout: relayout))
+
+        let row = UIStackView(arrangedSubviews: [label, toggle])
+        row.axis = .horizontal
+        row.alignment = .center
+        row.distribution = .fill
+        row.spacing = 8
+        contentStack.addArrangedSubview(row)
+    }
+
+    private func addKeyRow(title: String) {
+        let label = UILabel()
+        label.text = title
+        label.font = .systemFont(ofSize: 14, weight: .medium)
+
+        let index = keyRows.count
+        let field = UITextField()
+        field.tag = index
+        field.placeholder = title
+        field.font = .systemFont(ofSize: 14)
+        field.borderStyle = .none
+        field.layer.cornerRadius = 8
+        field.layer.masksToBounds = true
+        field.autocorrectionType = .no
+        field.autocapitalizationType = .none
+        field.spellCheckingType = .no
+        field.returnKeyType = .done
+        field.clearButtonMode = .whileEditing
+        field.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 10))
+        field.leftViewMode = .always
+        field.delegate = self
+        field.addTarget(self, action: #selector(keyEditingChanged(_:)), for: .editingChanged)
+        field.heightAnchor.constraint(equalToConstant: 40).isActive = true
+
+        let paste = UIButton(type: .system)
+        paste.tag = index
+        paste.setTitle("Paste", for: .normal)
+        paste.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
+        paste.setContentHuggingPriority(.required, for: .horizontal)
+        paste.setContentCompressionResistancePriority(.required, for: .horizontal)
+        paste.addTarget(self, action: #selector(pasteTapped(_:)), for: .touchUpInside)
+
+        let row = UIStackView(arrangedSubviews: [field, paste])
+        row.axis = .horizontal
+        row.alignment = .center
+        row.distribution = .fill
+        row.spacing = 10
+
+        keyRows.append(KeyRow(label: label, field: field, paste: paste, title: title))
+        contentStack.addArrangedSubview(label)
+        contentStack.addArrangedSubview(row)
     }
 
     private func makeSliderBlock(title: UILabel, value: UILabel, slider: UISlider) -> UIStackView {
@@ -194,16 +243,19 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
         backgroundColor = theme.background
         titleLabel.textColor = theme.keyText
         themeLabel.textColor = theme.toolbarText
-        hapticsLabel.textColor = theme.keyText
         closeButton.setTitleColor(theme.accentColor, for: .normal)
-        hapticsSwitch.onTintColor = theme.accentColor
+
+        for row in toggleRows {
+            row.label.textColor = theme.keyText
+            row.toggle.onTintColor = theme.accentColor
+        }
 
         themeControl.backgroundColor = theme.keyBackground
         themeControl.selectedSegmentTintColor = theme.accentColor
         themeControl.setTitleTextAttributes([.foregroundColor: theme.keyText], for: .normal)
         themeControl.setTitleTextAttributes([.foregroundColor: UIColor.white], for: .selected)
 
-        for label in [heightLabel, fontLabel, giphyLabel] {
+        for label in [heightLabel, fontLabel] {
             label.textColor = theme.toolbarText
         }
         for label in [heightValueLabel, fontValueLabel] {
@@ -214,14 +266,17 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
             slider.thumbTintColor = theme.accentColor
         }
 
-        giphyField.backgroundColor = theme.keyBackground
-        giphyField.textColor = theme.keyText
-        giphyField.tintColor = theme.accentColor
-        giphyField.attributedPlaceholder = NSAttributedString(
-            string: "GIPHY API Key",
-            attributes: [.foregroundColor: theme.toolbarText.withAlphaComponent(0.6)]
-        )
-        pasteButton.setTitleColor(theme.accentColor, for: .normal)
+        for row in keyRows {
+            row.label.textColor = theme.toolbarText
+            row.field.backgroundColor = theme.keyBackground
+            row.field.textColor = theme.keyText
+            row.field.tintColor = theme.accentColor
+            row.field.attributedPlaceholder = NSAttributedString(
+                string: row.title,
+                attributes: [.foregroundColor: theme.toolbarText.withAlphaComponent(0.6)]
+            )
+            row.paste.setTitleColor(theme.accentColor, for: .normal)
+        }
     }
 
     /// প্যানেল দেখানোর আগে সেভ করা মান থেকে কন্ট্রোল সাজায়
@@ -233,14 +288,17 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
             // অন্য থিম (AMOLED, Pink ইত্যাদি) থাকলে কোনো সেগমেন্ট নির্বাচিত দেখাবে না
             themeControl.selectedSegmentIndex = UISegmentedControl.noSegment
         }
-        hapticsSwitch.isOn = ThemeManager.shared.hapticsEnabled
+
+        for row in toggleRows {
+            row.toggle.isOn = row.read()
+        }
 
         heightSlider.value = Float(KeyboardSettings.heightScale)
         fontSlider.value = Float(KeyboardSettings.fontScale)
         updateValueLabels()
 
-        if !giphyField.isFirstResponder {
-            giphyField.text = KeyboardSettings.giphyAPIKey
+        for (index, row) in keyRows.enumerated() where !row.field.isFirstResponder {
+            row.field.text = storedKey(index)
         }
     }
 
@@ -258,6 +316,24 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
         return (Double(value) * 20).rounded() / 20
     }
 
+    // MARK: - API key storage (০ = GIPHY, ১ = Gemini)
+
+    private func storedKey(_ index: Int) -> String {
+        return index == 0 ? KeyboardSettings.giphyAPIKey : KeyboardSettings.geminiAPIKey
+    }
+
+    private func store(_ value: String, at index: Int) {
+        if index == 0 {
+            KeyboardSettings.giphyAPIKey = value
+        } else {
+            KeyboardSettings.geminiAPIKey = value
+        }
+    }
+
+    private func keyName(_ index: Int) -> String {
+        return index == 0 ? "GIPHY" : "Gemini"
+    }
+
     // MARK: - Actions
 
     @objc private func themeChanged() {
@@ -266,8 +342,13 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
         delegate?.settingsPanelDidSelectTheme(themeIDs[index])
     }
 
-    @objc private func hapticsChanged() {
-        delegate?.settingsPanelDidToggleHaptics(hapticsSwitch.isOn)
+    private func toggleChanged(_ index: Int) {
+        guard index < toggleRows.count else { return }
+        let row = toggleRows[index]
+        row.write(row.toggle.isOn)
+        if row.relayout {
+            delegate?.settingsPanelDidChangeLayout()
+        }
     }
 
     /// স্লাইডার টানার সময় শুধু শতকরা লেখা বদলায় (ভারী rebuild নয়)
@@ -289,24 +370,21 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
     }
 
     /// প্রতিটি অক্ষরে নীরবে সেভ হয়; টোস্ট দেখায় শেষ হলে/পেস্টে
-    @objc private func giphyEditingChanged() {
-        KeyboardSettings.giphyAPIKey = giphyField.text ?? ""
+    @objc private func keyEditingChanged(_ sender: UITextField) {
+        store(sender.text ?? "", at: sender.tag)
     }
 
-    @objc private func pasteTapped() {
+    @objc private func pasteTapped(_ sender: UIButton) {
+        let index = sender.tag
+        guard index < keyRows.count else { return }
         let pasted = (UIPasteboard.general.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !pasted.isEmpty else {
             delegate?.settingsPanelDidReport("ক্লিপবোর্ড খালি (অথবা Full Access বন্ধ)")
             return
         }
-        giphyField.text = pasted
-        KeyboardSettings.giphyAPIKey = pasted
-        delegate?.settingsPanelDidReport("GIPHY key সেভ হয়েছে")
-    }
-
-    private func reportGiphyState() {
-        let hasKey = !KeyboardSettings.giphyAPIKey.isEmpty
-        delegate?.settingsPanelDidReport(hasKey ? "GIPHY key সেভ হয়েছে" : "GIPHY key মুছে গেছে")
+        keyRows[index].field.text = pasted
+        store(pasted, at: index)
+        delegate?.settingsPanelDidReport("\(keyName(index)) key সেভ হয়েছে")
     }
 
     @objc private func closeTapped() {
@@ -322,7 +400,9 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
     }
 
     func textFieldDidEndEditing(_ textField: UITextField) {
-        KeyboardSettings.giphyAPIKey = textField.text ?? ""
-        reportGiphyState()
+        let index = textField.tag
+        store(textField.text ?? "", at: index)
+        let hasKey = !storedKey(index).isEmpty
+        delegate?.settingsPanelDidReport(hasKey ? "\(keyName(index)) key সেভ হয়েছে" : "\(keyName(index)) key মুছে গেছে")
     }
 }
