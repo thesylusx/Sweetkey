@@ -6,7 +6,8 @@ import Foundation
 /// - ফাইল লাইন ধরে ধরে পড়া হয় (পুরো ফাইল একসাথে String হয়ে মেমোরিতে ওঠে না)।
 /// - লাইনের প্রথম টোকেন (ফাঁকা/ট্যাব/কমা পর্যন্ত) নেওয়া হয়; বাংলা হরফ নেই এমন লাইন বাদ; সব শব্দ NFC-তে সাধারণীকৃত।
 /// - সংরক্ষণ: সব শব্দ একটি flat `[UInt16]` বাফারে পরপর (দৈর্ঘ্য অনুযায়ী সাজানো), সাথে শুরুর অফসেট, দৈর্ঘ্য ও ফ্রিকোয়েন্সির অ্যারে — প্রতি শব্দে আলাদা String/Array নেই, মেমোরি কম।
-/// - ফ্রিকোয়েন্সি: শব্দ লোডের পর `bn_freq.txt` ("শব্দ সংখ্যা") লাইন ধরে পড়ে শুধু তালিকায় থাকা শব্দের ফ্রিকোয়েন্সি বসায়। ফাইল না থাকলে সব ০ (ক্র্যাশ নয়)।
+/// - ফ্রিকোয়েন্সি: শব্দ লোডের পর `bn_freq.txt` ("শব্দ সংখ্যা") লাইন ধরে পড়ে তালিকায় থাকা শব্দের ফ্রিকোয়েন্সি বসায়। ফাইল না থাকলে সব ০ (ক্র্যাশ নয়)।
+/// - নতুন শব্দ: `bn_freq.txt`-এ আছে কিন্তু তালিকায় নেই এমন শব্দের মধ্যে সবচেয়ে বেশি ফ্রিকোয়েন্সির `maxNewWords` টি (লোডের সময় সীমিত মেমোরিতে বাছা) তালিকার সাথে যোগ হয়।
 /// - `words`: পুরো Set (পড়ার জন্য; প্রতিবার ডাকলে বাফার থেকে বানানো হয়, তাই ঘন ঘন ডাকা ঠিক নয়)। `nearestWord(to:)`: একটি অক্ষর বদল/যোগ/বাদ (দূরত্ব ১) করলে মেলে এমন শব্দ।
 /// - `phoneticSuggestions(for:)`: ভুল বানান (Avro-র ফল) থেকে শুদ্ধ শব্দ খোঁজে — কার-চিহ্ন/হসন্ত/সমধ্বনির অক্ষরে কম খরচ (সাজেশন বারের জন্য, স্বয়ংক্রিয় বদলের জন্য নয়)। বেশি ফ্রিকোয়েন্সির শব্দ আগে।
 /// - `completions(forPrefix:)`: লেখা অংশ দিয়ে শুরু হওয়া শব্দ (শব্দ সম্পূর্ণ)। বেশি ফ্রিকোয়েন্সির শব্দ আগে।
@@ -69,7 +70,112 @@ final class DictionaryLoader {
             }
             return nil
         }
+
+        /// নতুন শব্দ যোগ করে নতুন Storage বানায়। আগের শব্দের ক্রম ও ফ্রিকোয়েন্সি অক্ষত; প্রতি দৈর্ঘ্যের বাকেটে পুরোনো শব্দের পরে নতুন শব্দ
+        /// (`newWords` যে ক্রমে আসে সেই ক্রমে — ডাকার আগে ফ্রিকোয়েন্সি অনুযায়ী সাজানো থাকতে হবে)।
+        /// buffer / starts / lengths / freqs / ranges সবই নতুন করে বানানো হয়, কারণ বাকেট পাশাপাশি থাকতে হয়।
+        func merged(adding newWords: [NewWord]) -> Storage {
+            var newByLength: [Int: [NewWord]] = [:]
+            var newScalarTotal = 0
+            for word in newWords where !word.scalars.isEmpty && word.scalars.count <= Int(UInt16.max) {
+                newByLength[word.scalars.count, default: []].append(word)
+                newScalarTotal += word.scalars.count
+            }
+
+            var result = Storage()
+            let newCount = newByLength.values.reduce(0) { $0 + $1.count }
+            result.buffer.reserveCapacity(buffer.count + newScalarTotal)
+            result.starts.reserveCapacity(count + newCount)
+            result.lengths.reserveCapacity(count + newCount)
+            result.freqs.reserveCapacity(count + newCount)
+
+            let allLengths = Set(ranges.keys).union(newByLength.keys).sorted()
+            buffer.withUnsafeBufferPointer { (buf: UnsafeBufferPointer<UInt16>) -> Void in
+                for length in allLengths {
+                    let firstIndex = result.starts.count
+
+                    if let range = ranges[length] {
+                        for index in range {
+                            result.starts.append(result.buffer.count)
+                            result.lengths.append(UInt16(length))
+                            result.freqs.append(freq(at: index))
+                            result.buffer.append(contentsOf: entry(index, in: buf))
+                        }
+                    }
+
+                    if let additions = newByLength[length] {
+                        for word in additions {
+                            result.starts.append(result.buffer.count)
+                            result.lengths.append(UInt16(length))
+                            result.freqs.append(word.freq)
+                            result.buffer.append(contentsOf: word.scalars)
+                        }
+                    }
+
+                    if result.starts.count > firstIndex {
+                        result.ranges[length] = firstIndex..<result.starts.count
+                    }
+                }
+            }
+            return result
+        }
     }
+
+    /// তালিকায় যোগ হতে যাওয়া নতুন শব্দ (স্ক্যালার + ফ্রিকোয়েন্সি)
+    private struct NewWord {
+        let scalars: [UInt16]
+        let freq: UInt32
+    }
+
+    /// `bn_freq.txt` পড়ার ফল: বিদ্যমান শব্দের ফ্রিকোয়েন্সি (শব্দ-সূচক অনুযায়ী) + বাছা নতুন শব্দ (ফ্রিকোয়েন্সি বেশি আগে)
+    private struct FrequencyResult {
+        var freqs: [UInt32]
+        var newWords: [NewWord]
+    }
+
+    /// তালিকায় নেই এমন শব্দের মধ্যে সবচেয়ে বেশি ফ্রিকোয়েন্সির `capacity` টি বাছার সীমিত-মেমোরির সংগ্রহ।
+    /// সংখ্যা `capacity * 2`-এ পৌঁছালে ছাঁটাই হয় (শুধু সেরা `capacity` টি থাকে); ছাঁটাইয়ের পর `minimumFreq`-এর সমান বা কম ফ্রিকোয়েন্সির শব্দ সরাসরি বাদ।
+    private struct PendingWords {
+        let capacity: Int
+        var freqByWord: [[UInt16]: UInt32] = [:]
+        var minimumFreq: UInt32 = 0
+
+        mutating func offer(_ scalars: [UInt16], freq: UInt32) {
+            if let existing = freqByWord[scalars] {
+                if freq > existing { freqByWord[scalars] = freq }
+                return
+            }
+            if freq <= minimumFreq { return }
+            freqByWord[scalars] = freq
+            if freqByWord.count >= capacity * 2 { prune() }
+        }
+
+        private mutating func prune() {
+            guard freqByWord.count > capacity else { return }
+            let items = sortedItems()
+            var kept: [[UInt16]: UInt32] = [:]
+            kept.reserveCapacity(capacity)
+            for item in items.prefix(capacity) { kept[item.key] = item.value }
+            minimumFreq = items[capacity - 1].value
+            freqByWord = kept
+        }
+
+        /// ফ্রিকোয়েন্সি বেশি আগে; সমান হলে স্ক্যালার-ক্রমে (সবসময় একই ফল)
+        private func sortedItems() -> [(key: [UInt16], value: UInt32)] {
+            return freqByWord.sorted { (a, b) -> Bool in
+                if a.value != b.value { return a.value > b.value }
+                return a.key.lexicographicallyPrecedes(b.key)
+            }
+        }
+
+        /// সেরা `capacity` টি, ফ্রিকোয়েন্সি বেশি আগে
+        func topWords() -> [NewWord] {
+            return sortedItems().prefix(capacity).map { NewWord(scalars: $0.key, freq: $0.value) }
+        }
+    }
+
+    /// bn_freq.txt থেকে সর্বোচ্চ কতটি নতুন শব্দ যোগ হবে (মেমোরি সীমিত রাখতে)
+    private static let maxNewWords = 15_000
 
     private let lock = NSLock()
     private var started = false
@@ -331,12 +437,13 @@ final class DictionaryLoader {
         loaded = true
         lock.unlock()
 
-        // ধাপ ২: ফ্রিকোয়েন্সি (শব্দ আগেই ব্যবহারযোগ্য; ফ্রিকোয়েন্সি এলে সাজেশনের ক্রম বদলায়)
-        guard built.count > 0, let freqs = DictionaryLoader.loadFrequencies(for: built) else { return }
+        // ধাপ ২: ফ্রিকোয়েন্সি + সেরা নতুন শব্দ (শব্দ আগেই ব্যবহারযোগ্য; এটি শেষ হলে একবারে বদলে যায়)
+        guard built.count > 0, let result = DictionaryLoader.loadFrequencies(for: built) else { return }
         var withFreqs = built
-        withFreqs.freqs = freqs
+        withFreqs.freqs = result.freqs
+        let finalStorage = result.newWords.isEmpty ? withFreqs : withFreqs.merged(adding: result.newWords)
         lock.lock()
-        storage = withFreqs
+        storage = finalStorage
         lock.unlock()
     }
 
@@ -403,15 +510,18 @@ final class DictionaryLoader {
         return opened ? grouped : nil
     }
 
-    /// `bn_freq.txt` ("শব্দ সংখ্যা", ফাঁকা/ট্যাব দিয়ে আলাদা) লাইন ধরে পড়ে প্রতিটি শব্দ বাইনারি সার্চে খোঁজে; পেলে ফ্রিকোয়েন্সি বসায়।
-    /// তালিকায় নেই এমন শব্দ বাদ। একই শব্দ একাধিকবার থাকলে বড় সংখ্যাটি। ফাইল না থাকলে nil (সব ফ্রিকোয়েন্সি ০ ধরা হয়)।
-    private static func loadFrequencies(for storage: Storage) -> [UInt32]? {
+    /// `bn_freq.txt` ("শব্দ সংখ্যা", ফাঁকা/ট্যাব দিয়ে আলাদা) লাইন ধরে পড়ে প্রতিটি শব্দ বাইনারি সার্চে খোঁজে।
+    /// - পেলে: ফ্রিকোয়েন্সি বসায় (একই শব্দ একাধিকবার থাকলে বড় সংখ্যাটি)।
+    /// - না পেলে এবং ফ্রিকোয়েন্সি > ০ এবং `isAcceptableNewWord`: `PendingWords`-এ জমা — সেরা `maxNewWords` টি থাকে।
+    /// ফাইল না থাকলে nil (সব ফ্রিকোয়েন্সি ০ ধরা হয়, নতুন শব্দ যোগ হয় না)।
+    private static func loadFrequencies(for storage: Storage) -> FrequencyResult? {
         guard let url = resourceURLs(named: "bn_freq").first else {
             print("⚠️ bn_freq.txt পাওয়া যায়নি — ফ্রিকোয়েন্সি ছাড়াই চলবে।")
             return nil
         }
 
         var freqs = [UInt32](repeating: 0, count: storage.count)
+        var pending = PendingWords(capacity: maxNewWords)
 
         // বাইনারি সার্চের জন্য অস্থায়ী সাজানো সূচক (প্রতি দৈর্ঘ্যের পরিসরের ভেতরে); শেষে ছাড়া পায়।
         // মূল buffer/starts-এর ক্রম বদলায় না, তাই সাজেশনের tie-break ক্রম অক্ষত থাকে।
@@ -428,12 +538,16 @@ final class DictionaryLoader {
 
             opened = forEachLine(in: url) { (line: String) -> Void in
                 let parts = line.split(maxSplits: 2, omittingEmptySubsequences: true, whereSeparator: { $0 == " " || $0 == "\t" })
-                guard parts.count >= 2, let rawCount = UInt64(parts[1]) else { return }
+                guard parts.count >= 2, let rawCount = UInt64(parts[1]), rawCount > 0 else { return }
                 let word = String(parts[0]).precomposedStringWithCanonicalMapping
-                guard let scalars = DictionaryLoader.scalars(of: word),
-                      let wordIndex = storage.find(scalars, sortedOrder: order, in: buf) else { return }
+                guard let scalars = DictionaryLoader.scalars(of: word) else { return }
                 let value = UInt32(clamping: rawCount)
-                if value > freqs[wordIndex] { freqs[wordIndex] = value }
+
+                if let wordIndex = storage.find(scalars, sortedOrder: order, in: buf) {
+                    if value > freqs[wordIndex] { freqs[wordIndex] = value }
+                } else if DictionaryLoader.isAcceptableNewWord(scalars) {
+                    pending.offer(scalars, freq: value)
+                }
             }
         }
 
@@ -441,7 +555,7 @@ final class DictionaryLoader {
             print("⚠️ bn_freq.txt খোলা যায়নি — ফ্রিকোয়েন্সি ছাড়াই চলবে।")
             return nil
         }
-        return freqs
+        return FrequencyResult(freqs: freqs, newWords: pending.topWords())
     }
 
     // MARK: - Helpers
@@ -459,6 +573,17 @@ final class DictionaryLoader {
 
     private static func containsBangla(_ scalars: [UInt16]) -> Bool {
         return scalars.contains { $0 >= 0x0980 && $0 <= 0x09FF }
+    }
+
+    /// bn_freq.txt থেকে আসা নতুন শব্দ নেওয়ার শর্ত (আবর্জনা এড়াতে, শুধু নতুন শব্দের জন্য):
+    /// সব স্ক্যালার বাংলা ব্লকে (U+0980–U+09FF), বাংলা অঙ্ক (U+09E6–U+09EF) নয়, আর প্রথম স্ক্যালার স্বরবর্ণ/ব্যঞ্জনবর্ণ (U+0985–U+09B9)।
+    private static func isAcceptableNewWord(_ scalars: [UInt16]) -> Bool {
+        guard let first = scalars.first, first >= 0x0985 && first <= 0x09B9 else { return false }
+        for scalar in scalars {
+            if scalar < 0x0980 || scalar > 0x09FF { return false }
+            if scalar >= 0x09E6 && scalar <= 0x09EF { return false }
+        }
+        return true
     }
 
     /// দুটি অ্যারের দূরত্ব ঠিক ১ বা ০ কি না (একটি বদল / যোগ / বাদ) — কোনো মেমোরি বরাদ্দ ছাড়া
