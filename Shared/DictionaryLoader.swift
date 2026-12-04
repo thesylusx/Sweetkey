@@ -5,6 +5,8 @@ import Foundation
 /// - লোড শেষ না হওয়া পর্যন্ত (বা ফাইল না থাকলে) সব কোয়েরি খালি/nil ফেরত দেয়; ক্র্যাশ করে না।
 /// - লাইনের প্রথম টোকেন (ফাঁকা/ট্যাব/কমা পর্যন্ত) নেওয়া হয়; বাংলা হরফ নেই এমন লাইন বাদ; সব শব্দ NFC-তে সাধারণীকৃত।
 /// - `words`: পুরো Set (পড়ার জন্য)। `nearestWord(to:)`: একটি অক্ষর বদল/যোগ/বাদ (দূরত্ব ১) করলে মেলে এমন শব্দ।
+/// - `phoneticSuggestions(for:)`: ভুল বানান (Avro-র ফল) থেকে শুদ্ধ শব্দ খোঁজে — কার-চিহ্ন/হসন্ত/সমধ্বনির অক্ষরে কম খরচ (সাজেশন বারের জন্য, স্বয়ংক্রিয় বদলের জন্য নয়)।
+/// - `completions(forPrefix:)`: লেখা অংশ দিয়ে শুরু হওয়া শব্দ (শব্দ সম্পূর্ণ)।
 final class DictionaryLoader {
     static let shared = DictionaryLoader()
 
@@ -124,6 +126,77 @@ final class DictionaryLoader {
         return best
     }
 
+    // MARK: - Phonetic suggestions (সাজেশন বারের জন্য)
+
+    /// `bengali` = Avro-র ফল (যেমন কিবরদ)। শব্দটি তালিকায় না থাকলে শুদ্ধ শব্দ খোঁজে (যেমন কিবোর্ড)।
+    /// খরচ: কার-চিহ্ন/হসন্ত/নুকতা যোগ-বাদ ০.৪, সমধ্বনির অক্ষর বদল (ি/ী, ন/ণ, শ/ষ/স, ত/ট, দ/ড …) ০.৩, কার-চিহ্ন বদল ০.৬, বাকি ১.০।
+    /// অনুমোদিত মোট খরচ: ৪ স্ক্যালার বা কমে ০.৫, ৫–৬-এ ১.২, ৭+ এ ১.৬। শুধু একটি সম্পর্কহীন ব্যঞ্জন বদলের মিল (পারিনি → পাণিনি) বাদ।
+    /// প্রথম অক্ষর একই বা সমধ্বনির হতে হবে। মেইন থ্রেডে ডাকলেও হালকা (কয়েক হাজার তুলনা)।
+    func phoneticSuggestions(for bengali: String, limit: Int = 2) -> [String] {
+        preloadInBackground()
+        guard limit > 0 else { return [] }
+        let target = bengali.precomposedStringWithCanonicalMapping
+        guard let targetScalars = DictionaryLoader.scalars(of: target), targetScalars.count >= 3 else { return [] }
+
+        lock.lock()
+        let ready = loaded
+        let snapshotWords = storedWords
+        let snapshotBuckets = buckets
+        lock.unlock()
+        guard ready, !snapshotWords.isEmpty, !snapshotWords.contains(target) else { return [] }
+
+        let count = targetScalars.count
+        let allowed: Double = count <= 4 ? 0.5 : (count <= 6 ? 1.2 : 1.6)
+        let firstScalar = targetScalars[0]
+
+        var matches: [(cost: Double, word: String)] = []
+        let lowerLength = max(2, count - 3)
+        for length in lowerLength...(count + 3) {
+            guard let bucket = snapshotBuckets[length] else { continue }
+            for entry in bucket {
+                if !DictionaryLoader.sameClass(entry.scalars[0], firstScalar) { continue }
+                if DictionaryLoader.isSingleUnrelatedSubstitution(targetScalars, entry.scalars) { continue }
+                let cost = DictionaryLoader.phoneticCost(targetScalars, entry.scalars, limit: allowed)
+                if cost <= allowed {
+                    matches.append((cost, entry.word))
+                }
+            }
+        }
+
+        matches.sort { $0.cost < $1.cost }
+        var result: [String] = []
+        for match in matches where !result.contains(match.word) {
+            result.append(match.word)
+            if result.count == limit { break }
+        }
+        return result
+    }
+
+    /// লেখা অংশ দিয়ে শুরু হওয়া শব্দ (ছোট শব্দ আগে)। অন্তত ৩ স্ক্যালার দরকার।
+    func completions(forPrefix bengali: String, limit: Int = 2) -> [String] {
+        preloadInBackground()
+        guard limit > 0 else { return [] }
+        let target = bengali.precomposedStringWithCanonicalMapping
+        guard let targetScalars = DictionaryLoader.scalars(of: target), targetScalars.count >= 3 else { return [] }
+
+        lock.lock()
+        let ready = loaded
+        let snapshotBuckets = buckets
+        lock.unlock()
+        guard ready else { return [] }
+
+        var result: [String] = []
+        let count = targetScalars.count
+        for length in (count + 1)...(count + 5) {
+            guard let bucket = snapshotBuckets[length] else { continue }
+            for entry in bucket where entry.scalars.starts(with: targetScalars) {
+                result.append(entry.word)
+                if result.count == limit { return result }
+            }
+        }
+        return result
+    }
+
     // MARK: - Loading
 
     private func loadFromDisk() {
@@ -231,5 +304,100 @@ final class DictionaryLoader {
             swap(&previous, &current)
         }
         return previous[b.count]
+    }
+
+    // MARK: - Phonetic cost tables
+
+    /// সমধ্বনির অক্ষর/চিহ্নের দল (দলের ভেতরে বদল সস্তা)
+    private static let classGroups: [[UInt16]] = [
+        [0x09A8, 0x09A3],           // ন ণ
+        [0x09B6, 0x09B7, 0x09B8],   // শ ষ স
+        [0x099C, 0x09AF],           // জ য
+        [0x09A4, 0x099F],           // ত ট
+        [0x09A5, 0x09A0],           // থ ঠ
+        [0x09A6, 0x09A1],           // দ ড
+        [0x09A7, 0x09A2],           // ধ ঢ
+        [0x0982, 0x0999],           // ং ঙ
+        [0x0987, 0x0988],           // ই ঈ
+        [0x0989, 0x098A],           // উ ঊ
+        [0x09BF, 0x09C0],           // ি ী
+        [0x09C1, 0x09C2],           // ু ূ
+        [0x09C7, 0x09C8],           // ে ৈ
+        [0x09CB, 0x09CC]            // ো ৌ
+    ]
+
+    private static let classIndex: [UInt16: Int] = {
+        var table: [UInt16: Int] = [:]
+        for (index, group) in classGroups.enumerated() {
+            for scalar in group { table[scalar] = index }
+        }
+        return table
+    }()
+
+    private static func sameClass(_ a: UInt16, _ b: UInt16) -> Bool {
+        if a == b { return true }
+        guard let first = classIndex[a], let second = classIndex[b] else { return false }
+        return first == second
+    }
+
+    /// কার-চিহ্ন (া ি ী ু ূ ৃ ে ৈ ো ৌ), হসন্ত, নুকতা, চন্দ্রবিন্দু/অনুস্বার/বিসর্গ
+    private static func isSign(_ scalar: UInt16) -> Bool {
+        return (scalar >= 0x09BE && scalar <= 0x09CC) || scalar == 0x09CD || scalar == 0x09BC || (scalar >= 0x0981 && scalar <= 0x0983)
+    }
+
+    private static func gapCost(_ scalar: UInt16) -> Double {
+        if isSign(scalar) { return 0.4 }
+        if scalar >= 0x0985 && scalar <= 0x0994 { return 0.6 }
+        return 1.0
+    }
+
+    private static func substitutionCost(_ a: UInt16, _ b: UInt16) -> Double {
+        if a == b { return 0 }
+        if sameClass(a, b) { return 0.3 }
+        if isSign(a) && isSign(b) { return 0.6 }
+        return 1.0
+    }
+
+    /// সমান দৈর্ঘ্য, ঠিক একটি অমিল, আর সেই জোড়া সমধ্বনি/কার-চিহ্ন নয় (যেমন র ↔ ণ)
+    private static func isSingleUnrelatedSubstitution(_ a: [UInt16], _ b: [UInt16]) -> Bool {
+        guard a.count == b.count else { return false }
+        var mismatches = 0
+        var pair: (UInt16, UInt16) = (0, 0)
+        for index in 0..<a.count where a[index] != b[index] {
+            mismatches += 1
+            if mismatches > 1 { return false }
+            pair = (a[index], b[index])
+        }
+        guard mismatches == 1 else { return false }
+        return !sameClass(pair.0, pair.1) && !(isSign(pair.0) && isSign(pair.1))
+    }
+
+    /// ওজনযুক্ত দূরত্ব; limit ছাড়ালে তাড়াতাড়ি থামে
+    private static func phoneticCost(_ a: [UInt16], _ b: [UInt16], limit: Double) -> Double {
+        let n = a.count
+        let m = b.count
+        guard n > 0, m > 0 else { return limit + 1 }
+
+        var previous = [Double](repeating: 0, count: m + 1)
+        var current = previous
+        for j in 1...m {
+            previous[j] = previous[j - 1] + gapCost(b[j - 1])
+        }
+
+        for i in 1...n {
+            current[0] = previous[0] + gapCost(a[i - 1])
+            var rowMinimum = current[0]
+            for j in 1...m {
+                let substitute = previous[j - 1] + substitutionCost(a[i - 1], b[j - 1])
+                let removal = previous[j] + gapCost(a[i - 1])
+                let insertion = current[j - 1] + gapCost(b[j - 1])
+                let value = min(substitute, removal, insertion)
+                current[j] = value
+                if value < rowMinimum { rowMinimum = value }
+            }
+            if rowMinimum > limit { return limit + 1 }
+            swap(&previous, &current)
+        }
+        return previous[m]
     }
 }

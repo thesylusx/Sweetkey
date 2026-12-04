@@ -172,7 +172,7 @@ private enum TightFuzzy {
 /// ০) অভিধান-অগ্রাধিকার: শুধু প্রথম অক্ষর বড় হাতের হলে (যেমন `Tumi`) অভিধানের শব্দ জেতে — `Tumi` = `তুমি`; `টুমি` চাইলে সাজেশন বার থেকে বাছুন
 /// ১) Banglish অভিধান (default → ডিফল্ট) + `loanExtras` (auto → অটো, mobile → মোবাইল)
 /// ২) Avro ইঞ্জিন (+ অবৈধ যুক্তাক্ষর ঠিক) — **এটাই চূড়ান্ত ফল; স্পেসে আর কিছু বদলানো হয় না**
-/// স্বয়ংক্রিয় সংশোধন (`autoCorrectEnabled`) ডিফল্টে **বন্ধ**। কোনো শব্দ বদলাতে চাইলে ইউজার সাজেশন বারের শব্দে ট্যাপ করবেন।
+/// স্বয়ংক্রিয় সংশোধন (`autoCorrectEnabled`) ডিফল্টে **বন্ধ**। শুদ্ধ বানান সাজেশন বারে আসে (`dictionarySuggestions`); ইউজার ট্যাপ করলে বসে।
 final class AvroConverter {
 
     private let engine = BanglaPhoneticEngine()
@@ -288,8 +288,9 @@ final class AvroConverter {
         return containsBangla(phonetic) ? phonetic : nil
     }
 
-    /// সাজেশন: Banglish অভিধান (প্রিফিক্স) + ইঞ্জিনের অভিধান + কড়া ধ্বনি-মিল (larini → পারিনি) + (Tumi হলে) ফোনেটিক বিকল্প (টুমি)।
-    /// একটি জায়গা সংরক্ষিত থাকে যাতে প্রিফিক্স সাজেশনের ভিড়ে ধ্বনি-মিল হারিয়ে না যায়। সম্পর্কহীন শব্দ আর যোগ হয় না।
+    /// সাজেশন (প্রথম জায়গা কিবোর্ড নিজে Avro-র ফল দেয়): Banglish/ইঞ্জিন প্রিফিক্স + কড়া ধ্বনি-মিল (larini → পারিনি)
+    /// + **শব্দতালিকা থেকে শুদ্ধ বানান** (kibord → কিবোর্ড: কার-চিহ্ন/সমধ্বনির ভুল ধরে) + শব্দ সম্পূর্ণ (likh → লিখলে)
+    /// + (Tumi হলে) ফোনেটিক বিকল্প (টুমি)। সম্পর্কহীন শব্দ আর যোগ হয় না। কোনো শব্দ নিজে বদলায় না — ইউজার ট্যাপ করলে বসে।
     func dictionarySuggestions(for prefix: String, limit: Int = 3) -> [String] {
         var base = BanglishDictionary.suggestions(for: prefix, limit: limit)
         for item in engine.dictionarySuggestions(for: prefix, limit: limit) {
@@ -297,10 +298,21 @@ final class AvroConverter {
         }
 
         var extras = TightFuzzy.suggestions(for: prefix, limit: 2)
+
+        let converted = convert(prefix, autoCorrect: false)
+        if containsBangla(converted) {
+            let loader = DictionaryLoader.shared
+            for item in loader.phoneticSuggestions(for: converted, limit: 2) where !extras.contains(item) && item != converted {
+                extras.append(item)
+            }
+            for item in loader.completions(forPrefix: converted, limit: 2) where !extras.contains(item) && item != converted {
+                extras.append(item)
+            }
+        }
         if let alternative = capitalPhoneticAlternative(for: prefix), !extras.contains(alternative) {
             extras.append(alternative)
         }
-        let reserved = extras.isEmpty ? 0 : 1
+        let reserved = min(extras.count, 2)
 
         var result: [String] = []
         for item in base where result.count < limit - reserved && !result.contains(item) {
