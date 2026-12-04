@@ -354,6 +354,59 @@ final class DictionaryLoader {
         return result
     }
 
+    // MARK: - Safe auto-correct
+
+    /// স্বয়ংক্রিয় সংশোধনের জন্য — সাজেশনের চেয়ে অনেক কড়া। `input` = Avro-র ফল (বাংলা)।
+    /// শব্দটি তালিকায় না থাকলে এবং দুটো শর্তই মিললে একটি শব্দ ফেরত দেয়, নইলে nil:
+    /// ১) খরচ ≤ ০.৪ (শুধু একটি কার-চিহ্ন/হসন্ত/নুকতা যোগ-বাদ, বা একটি সমধ্বনির বদল);
+    /// ২) সেরা প্রার্থীর ফ্রিকোয়েন্সি দ্বিতীয় প্রার্থীর অন্তত ১০ গুণ (প্রার্থী একটিই হলে দ্বিতীয়ের ফ্রিকোয়েন্সি ০ ধরা হয়)।
+    /// সেরা প্রার্থীর ফ্রিকোয়েন্সি ০ হলে (bn_freq.txt লোড হয়নি বা শব্দ নেই) nil — ফ্রিকোয়েন্সি ছাড়া নিরাপদ বাছাই সম্ভব নয়।
+    func getBestAutoCorrection(for input: String) -> String? {
+        preloadInBackground()
+        let target = input.precomposedStringWithCanonicalMapping
+        guard let targetScalars = DictionaryLoader.scalars(of: target), targetScalars.count >= 3 else { return nil }
+
+        lock.lock()
+        let ready = loaded
+        let snapshot = storage
+        lock.unlock()
+        // freqs খালি = ফ্রিকোয়েন্সি এখনো বসেনি; শব্দ আগে থেকেই তালিকায় থাকলে সংশোধন লাগে না
+        guard ready, snapshot.count > 0, !snapshot.freqs.isEmpty, !snapshot.contains(targetScalars) else { return nil }
+
+        let count = targetScalars.count
+        let maxCost = 0.4 + 1e-9 // ফ্লোটিং-পয়েন্ট ত্রুটি এড়াতে
+        let firstScalar = targetScalars[0]
+
+        var matches: [(freq: UInt32, cost: Double, length: Int, index: Int, word: String)] = []
+        snapshot.buffer.withUnsafeBufferPointer { (buf: UnsafeBufferPointer<UInt16>) -> Void in
+            // খরচ ≤ ০.৪ মানে একটিমাত্র সম্পাদনা, তাই দৈর্ঘ্য সর্বোচ্চ ±১
+            for length in max(2, count - 1)...(count + 1) {
+                guard let range = snapshot.ranges[length] else { continue }
+                for index in range {
+                    let entry = snapshot.entry(index, in: buf)
+                    if !DictionaryLoader.sameClass(entry[0], firstScalar) { continue }
+                    let cost = DictionaryLoader.phoneticCost(targetScalars, entry, limit: maxCost)
+                    if cost <= maxCost {
+                        matches.append((snapshot.freq(at: index), cost, length, index, String(decoding: entry, as: UTF16.self)))
+                    }
+                }
+            }
+        }
+
+        matches.sort { (a, b) -> Bool in
+            if a.freq != b.freq { return a.freq > b.freq }
+            if a.cost != b.cost { return a.cost < b.cost }
+            if a.length != b.length { return a.length < b.length }
+            return a.index < b.index
+        }
+
+        guard let best = matches.first, best.freq > 0 else { return nil }
+        let secondFreq: UInt64 = matches.count > 1 ? UInt64(matches[1].freq) : 0
+        // UInt64 — UInt32 * 10 ওভারফ্লো করতে পারে
+        guard UInt64(best.freq) >= secondFreq * 10 else { return nil }
+        return best.word
+    }
+
     /// লেখা অংশ দিয়ে শুরু হওয়া শব্দ। অন্তত ৩ স্ক্যালার দরকার।
     /// ক্রম: বেশি ফ্রিকোয়েন্সি আগে, তারপর ছোট শব্দ, তারপর তালিকার ক্রম।
     func completions(forPrefix bengali: String, limit: Int = 2) -> [String] {

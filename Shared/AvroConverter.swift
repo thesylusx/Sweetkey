@@ -180,6 +180,10 @@ final class AvroConverter {
     /// true করলে স্পেস/কমিটে ভুল বানানের সংশোধন চালু হয় (ডিফল্ট: বন্ধ — Avro-র ফল যেমন আছে তেমন থাকে)
     static var autoCorrectEnabled = false
 
+    /// "Learned word" (ইউজারের শেখানো/ব্যক্তিগত শব্দ) চেক। ডাকার জায়গা (keyboard) নিজের store-এর সাথে জুড়বে।
+    /// আর্গুমেন্ট = Avro-র বাংলা ফল। true হলে auto-correct সেই শব্দ ছোঁয় না।
+    static var isLearnedWord: (String) -> Bool = { _ in false }
+
     /// সবসময় (ছোট হাতে লিখলেও) প্রযোজ্য লোনওয়ার্ড
     private static let loanExtras: [String: String] = [
         "auto": "অটো",
@@ -215,9 +219,11 @@ final class AvroConverter {
         DictionaryLoader.shared.preloadInBackground()
     }
 
-    /// একটি শব্দ রূপান্তর (কিবোর্ডের স্পেস/সাজেশন কমিট এটা ডাকে)
-    func convertWord(_ raw: String) -> String {
-        return convert(raw, autoCorrect: AvroConverter.autoCorrectEnabled)
+    /// একটি শব্দ রূপান্তর (কিবোর্ডের স্পেস/সাজেশন কমিট এটা ডাকে)।
+    /// স্বয়ংক্রিয় সংশোধন চলে শুধু `autoCorrectEnabled == true` **এবং** `isStandardContext == true` হলে।
+    /// ডিফল্ট false — caller স্পষ্ট না জানালে (URL/ইমেইল/পাসওয়ার্ড ইত্যাদি) কখনো সংশোধন হয় না।
+    func convertWord(_ raw: String, isStandardContext: Bool = false) -> String {
+        return convert(raw, autoCorrect: AvroConverter.autoCorrectEnabled && isStandardContext)
     }
 
     private func convert(_ raw: String, autoCorrect: Bool) -> String {
@@ -263,8 +269,8 @@ final class AvroConverter {
         return direct != plain
     }
 
-    /// (শুধু `autoCorrectEnabled = true` হলে) কড়া ধ্বনি-মিল থাকলে সেই শব্দ; নইলে nil (ফোনেটিক ফলই থাকে)।
-    /// শব্দতালিকার "নিকটতম শব্দ" দিয়ে আর বদলানো হয় না — তাতে পারিনি → পাণিনি-র মতো ভুল হতো।
+    /// (শুধু `autoCorrectEnabled = true` ও standard context হলে) `DictionaryLoader.getBestAutoCorrection` যা দেয় তা; নইলে nil (ফোনেটিক ফলই থাকে)।
+    /// খরচ ≤ ০.৪ ও ফ্রিকোয়েন্সিতে ১০× এগিয়ে থাকা একক প্রার্থী ছাড়া কিছু বদলায় না। learned word কখনো বদলায় না।
     private func autoCorrected(raw: String, converted: String) -> String? {
         let letters = Array(raw)
         guard letters.count >= 4, letters.allSatisfy({ $0.isASCII && $0.isLetter }) else { return nil }
@@ -273,11 +279,9 @@ final class AvroConverter {
 
         if isEngineDictionaryWord(raw) { return nil }
         if DictionaryLoader.shared.contains(converted) { return nil }
+        if AvroConverter.isLearnedWord(converted) { return nil }
 
-        if let fuzzy = TightFuzzy.suggestions(for: raw, limit: 1).first, fuzzy != converted {
-            return fuzzy
-        }
-        return nil
+        return DictionaryLoader.shared.getBestAutoCorrection(for: converted)
     }
 
     /// `Tumi`-র মতো শব্দে অভিধানের ফল (তুমি) প্রধান; ফোনেটিক বিকল্প (টুমি) সাজেশন বারে দেখানোর জন্য
