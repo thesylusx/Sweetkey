@@ -3,24 +3,33 @@ import Foundation
 /// বাংলা শব্দতালিকা — bundle-এ `bangla_words.txt` (Shared/ ফোল্ডারে; ~২MB, প্রতি লাইনে একটি বাংলা শব্দ)।
 /// - প্রথম ব্যবহারে ব্যাকগ্রাউন্ডে লোড হয় (`preloadInBackground()`), তাই টাইপ আটকায় না।
 /// - লোড শেষ না হওয়া পর্যন্ত (বা ফাইল না থাকলে) সব কোয়েরি খালি/nil ফেরত দেয়; ক্র্যাশ করে না।
+/// - ফাইল লাইন ধরে ধরে পড়া হয় (পুরো ফাইল একসাথে String হয়ে মেমোরিতে ওঠে না)।
 /// - লাইনের প্রথম টোকেন (ফাঁকা/ট্যাব/কমা পর্যন্ত) নেওয়া হয়; বাংলা হরফ নেই এমন লাইন বাদ; সব শব্দ NFC-তে সাধারণীকৃত।
-/// - সংরক্ষণ: সব শব্দ একটি flat `[UInt16]` বাফারে পরপর (দৈর্ঘ্য অনুযায়ী সাজানো), সাথে শুরুর অফসেট ও দৈর্ঘ্যের অ্যারে — প্রতি শব্দে আলাদা String/Array নেই, মেমোরি কম।
+/// - সংরক্ষণ: সব শব্দ একটি flat `[UInt16]` বাফারে পরপর (দৈর্ঘ্য অনুযায়ী সাজানো), সাথে শুরুর অফসেট, দৈর্ঘ্য ও ফ্রিকোয়েন্সির অ্যারে — প্রতি শব্দে আলাদা String/Array নেই, মেমোরি কম।
+/// - ফ্রিকোয়েন্সি: শব্দ লোডের পর `bn_freq.txt` ("শব্দ সংখ্যা") লাইন ধরে পড়ে শুধু তালিকায় থাকা শব্দের ফ্রিকোয়েন্সি বসায়। ফাইল না থাকলে সব ০ (ক্র্যাশ নয়)।
 /// - `words`: পুরো Set (পড়ার জন্য; প্রতিবার ডাকলে বাফার থেকে বানানো হয়, তাই ঘন ঘন ডাকা ঠিক নয়)। `nearestWord(to:)`: একটি অক্ষর বদল/যোগ/বাদ (দূরত্ব ১) করলে মেলে এমন শব্দ।
-/// - `phoneticSuggestions(for:)`: ভুল বানান (Avro-র ফল) থেকে শুদ্ধ শব্দ খোঁজে — কার-চিহ্ন/হসন্ত/সমধ্বনির অক্ষরে কম খরচ (সাজেশন বারের জন্য, স্বয়ংক্রিয় বদলের জন্য নয়)।
-/// - `completions(forPrefix:)`: লেখা অংশ দিয়ে শুরু হওয়া শব্দ (শব্দ সম্পূর্ণ)।
+/// - `phoneticSuggestions(for:)`: ভুল বানান (Avro-র ফল) থেকে শুদ্ধ শব্দ খোঁজে — কার-চিহ্ন/হসন্ত/সমধ্বনির অক্ষরে কম খরচ (সাজেশন বারের জন্য, স্বয়ংক্রিয় বদলের জন্য নয়)। বেশি ফ্রিকোয়েন্সির শব্দ আগে।
+/// - `completions(forPrefix:)`: লেখা অংশ দিয়ে শুরু হওয়া শব্দ (শব্দ সম্পূর্ণ)। বেশি ফ্রিকোয়েন্সির শব্দ আগে।
 final class DictionaryLoader {
     static let shared = DictionaryLoader()
 
     /// সব শব্দ এক বাফারে। শব্দ-সূচক i-এর স্ক্যালার = buffer[starts[i] ..< starts[i] + lengths[i]]।
     /// শব্দগুলো দৈর্ঘ্য অনুযায়ী পাশাপাশি; প্রতি দৈর্ঘ্যের ভেতরে ফাইলের ক্রম অপরিবর্তিত।
     /// `ranges[দৈর্ঘ্য]` = ঐ দৈর্ঘ্যের শব্দ-সূচকের পরিসর।
+    /// `freqs[i]` = শব্দ i-এর ফ্রিকোয়েন্সি (bn_freq.txt থেকে; খালি থাকলে সবার ০)।
     private struct Storage {
         var buffer: [UInt16] = []
         var starts: [Int] = []
         var lengths: [UInt16] = []
+        var freqs: [UInt32] = []
         var ranges: [Int: Range<Int>] = [:]
 
         var count: Int { return starts.count }
+
+        /// শব্দ-সূচকের ফ্রিকোয়েন্সি; freqs এখনো না বসলে ০
+        func freq(at index: Int) -> UInt32 {
+            return index < freqs.count ? freqs[index] : 0
+        }
 
         /// বাফারের ওপর বরাদ্দ-ছাড়া (zero-copy) স্লাইস; সূচক ০ থেকে শুরু
         func entry(_ index: Int, in buf: UnsafeBufferPointer<UInt16>) -> UnsafeBufferPointer<UInt16> {
@@ -38,6 +47,27 @@ final class DictionaryLoader {
                 }
                 return false
             }
+        }
+
+        /// বাইনারি সার্চ। `order` = প্রতি দৈর্ঘ্যের পরিসরের ভেতরে স্ক্যালার-অনুযায়ী সাজানো শব্দ-সূচক (শুধু লোডের সময়ের অস্থায়ী তালিকা)।
+        /// পেলে শব্দ-সূচক ফেরত দেয়, না পেলে nil।
+        func find(_ scalars: [UInt16], sortedOrder order: [Int32], in buf: UnsafeBufferPointer<UInt16>) -> Int? {
+            guard !scalars.isEmpty, let range = ranges[scalars.count] else { return nil }
+            var low = range.lowerBound
+            var high = range.upperBound
+            while low < high {
+                let mid = (low + high) / 2
+                let wordIndex = Int(order[mid])
+                let candidate = entry(wordIndex, in: buf)
+                if candidate.lexicographicallyPrecedes(scalars) {
+                    low = mid + 1
+                } else if scalars.lexicographicallyPrecedes(candidate) {
+                    high = mid
+                } else {
+                    return wordIndex
+                }
+            }
+            return nil
         }
     }
 
@@ -170,6 +200,7 @@ final class DictionaryLoader {
     /// খরচ: কার-চিহ্ন/হসন্ত/নুকতা যোগ-বাদ ০.৪, সমধ্বনির অক্ষর বদল (ি/ী, ন/ণ, শ/ষ/স, ত/ট, দ/ড …) ০.৩, কার-চিহ্ন বদল ০.৬, বাকি ১.০।
     /// অনুমোদিত মোট খরচ: ৪ স্ক্যালার বা কমে ০.৫, ৫–৬-এ ১.২, ৭+ এ ১.৬। শুধু একটি সম্পর্কহীন ব্যঞ্জন বদলের মিল (পারিনি → পাণিনি) বাদ।
     /// প্রথম অক্ষর একই বা সমধ্বনির হতে হবে। মেইন থ্রেডে ডাকলেও হালকা (কয়েক হাজার তুলনা)।
+    /// ক্রম: বেশি ফ্রিকোয়েন্সি আগে, তারপর কম খরচ, তারপর ছোট শব্দ, তারপর তালিকার ক্রম।
     func phoneticSuggestions(for bengali: String, limit: Int = 2) -> [String] {
         preloadInBackground()
         guard limit > 0 else { return [] }
@@ -186,7 +217,7 @@ final class DictionaryLoader {
         let allowed: Double = count <= 4 ? 0.5 : (count <= 6 ? 1.2 : 1.6)
         let firstScalar = targetScalars[0]
 
-        var matches: [(cost: Double, word: String)] = []
+        var matches: [(freq: UInt32, cost: Double, length: Int, index: Int, word: String)] = []
         let lowerLength = max(2, count - 3)
         snapshot.buffer.withUnsafeBufferPointer { (buf: UnsafeBufferPointer<UInt16>) -> Void in
             for length in lowerLength...(count + 3) {
@@ -197,13 +228,18 @@ final class DictionaryLoader {
                     if DictionaryLoader.isSingleUnrelatedSubstitution(targetScalars, entry) { continue }
                     let cost = DictionaryLoader.phoneticCost(targetScalars, entry, limit: allowed)
                     if cost <= allowed {
-                        matches.append((cost, String(decoding: entry, as: UTF16.self)))
+                        matches.append((snapshot.freq(at: index), cost, length, index, String(decoding: entry, as: UTF16.self)))
                     }
                 }
             }
         }
 
-        matches.sort { $0.cost < $1.cost }
+        matches.sort { (a, b) -> Bool in
+            if a.freq != b.freq { return a.freq > b.freq }
+            if a.cost != b.cost { return a.cost < b.cost }
+            if a.length != b.length { return a.length < b.length }
+            return a.index < b.index
+        }
         var result: [String] = []
         for match in matches where !result.contains(match.word) {
             result.append(match.word)
@@ -212,7 +248,8 @@ final class DictionaryLoader {
         return result
     }
 
-    /// লেখা অংশ দিয়ে শুরু হওয়া শব্দ (ছোট শব্দ আগে)। অন্তত ৩ স্ক্যালার দরকার।
+    /// লেখা অংশ দিয়ে শুরু হওয়া শব্দ। অন্তত ৩ স্ক্যালার দরকার।
+    /// ক্রম: বেশি ফ্রিকোয়েন্সি আগে, তারপর ছোট শব্দ, তারপর তালিকার ক্রম।
     func completions(forPrefix bengali: String, limit: Int = 2) -> [String] {
         preloadInBackground()
         guard limit > 0 else { return [] }
@@ -226,40 +263,42 @@ final class DictionaryLoader {
         guard ready else { return [] }
 
         let count = targetScalars.count
-        return snapshot.buffer.withUnsafeBufferPointer { (buf: UnsafeBufferPointer<UInt16>) -> [String] in
-            var result: [String] = []
+        var matches: [(freq: UInt32, length: Int, index: Int, word: String)] = []
+        snapshot.buffer.withUnsafeBufferPointer { (buf: UnsafeBufferPointer<UInt16>) -> Void in
             for length in (count + 1)...(count + 5) {
                 guard let range = snapshot.ranges[length] else { continue }
                 for index in range {
                     let entry = snapshot.entry(index, in: buf)
                     if entry.starts(with: targetScalars) {
-                        result.append(String(decoding: entry, as: UTF16.self))
-                        if result.count == limit { return result }
+                        matches.append((snapshot.freq(at: index), length, index, String(decoding: entry, as: UTF16.self)))
                     }
                 }
             }
-            return result
         }
+
+        matches.sort { (a, b) -> Bool in
+            if a.freq != b.freq { return a.freq > b.freq }
+            if a.length != b.length { return a.length < b.length }
+            return a.index < b.index
+        }
+        return matches.prefix(limit).map { $0.word }
     }
 
     // MARK: - Loading
 
     private func loadFromDisk() {
-        var content: String? = nil
-        let bundles: [Bundle] = [Bundle.main, Bundle(for: DictionaryLoader.self)]
-        for bundle in bundles {
-            if let url = bundle.url(forResource: "bangla_words", withExtension: "txt"),
-               let text = try? String(contentsOf: url, encoding: .utf8) {
-                content = text
+        // ধাপ ১: শব্দতালিকা (লাইন ধরে ধরে পড়ে)
+        var grouped: [Int: [UInt16]]? = nil
+        for url in DictionaryLoader.resourceURLs(named: "bangla_words") {
+            if let result = DictionaryLoader.groupByLength(from: url) {
+                grouped = result
                 break
             }
         }
 
         var built = Storage()
 
-        if let text = content {
-            let grouped = DictionaryLoader.groupByLength(text)
-
+        if let grouped = grouped {
             var totalScalars = 0
             var totalWords = 0
             for (length, block) in grouped {
@@ -291,27 +330,118 @@ final class DictionaryLoader {
         storage = built
         loaded = true
         lock.unlock()
+
+        // ধাপ ২: ফ্রিকোয়েন্সি (শব্দ আগেই ব্যবহারযোগ্য; ফ্রিকোয়েন্সি এলে সাজেশনের ক্রম বদলায়)
+        guard built.count > 0, let freqs = DictionaryLoader.loadFrequencies(for: built) else { return }
+        var withFreqs = built
+        withFreqs.freqs = freqs
+        lock.lock()
+        storage = withFreqs
+        lock.unlock()
     }
 
-    /// ফাইলের লেখা পার্স করে: দৈর্ঘ্য -> ঐ দৈর্ঘ্যের সব (অনন্য) শব্দের স্ক্যালার পরপর। ফাইলের ক্রম বজায় থাকে।
-    /// ডুপ্লিকেট বাদ দেওয়ার Set<String> শুধু এই ফাংশনের ভেতরে থাকে, শেষে ছাড়া পায়।
-    private static func groupByLength(_ source: String) -> [Int: [UInt16]] {
-        var text = source
-        if text.hasPrefix("\u{FEFF}") { text.removeFirst() }
+    /// bundle-এ নাম অনুযায়ী `.txt` রিসোর্সের URL (Bundle.main আগে)
+    private static func resourceURLs(named name: String) -> [URL] {
+        var urls: [URL] = []
+        let bundles: [Bundle] = [Bundle.main, Bundle(for: DictionaryLoader.self)]
+        for bundle in bundles {
+            if let url = bundle.url(forResource: name, withExtension: "txt"), !urls.contains(url) {
+                urls.append(url)
+            }
+        }
+        return urls
+    }
 
+    /// ফাইল লাইন ধরে ধরে পড়ে — পুরো ফাইল মেমোরিতে আনে না। লাইনের শেষের \n / \r বাদ। ফাইল খুলতে না পারলে false।
+    @discardableResult
+    private static func forEachLine(in url: URL, _ body: (String) -> Void) -> Bool {
+        guard let file = fopen(url.path, "r") else { return false }
+        defer { fclose(file) }
+        var linePointer: UnsafeMutablePointer<CChar>? = nil
+        var capacity = 0
+        defer { free(linePointer) }
+
+        while true {
+            let length = getline(&linePointer, &capacity, file)
+            if length < 0 { break }
+            guard let pointer = linePointer else { break }
+
+            var end = length
+            while end > 0 {
+                let byte = UInt8(bitPattern: pointer[end - 1])
+                if byte == 0x0A || byte == 0x0D { end -= 1 } else { break }
+            }
+
+            let bytes = UnsafeBufferPointer(start: UnsafeRawPointer(pointer).assumingMemoryBound(to: UInt8.self), count: end)
+            let line = String(decoding: bytes, as: UTF8.self)
+            autoreleasepool { body(line) }
+        }
+        return true
+    }
+
+    /// শব্দতালিকা ফাইল লাইন ধরে পার্স করে: দৈর্ঘ্য -> ঐ দৈর্ঘ্যের সব (অনন্য) শব্দের স্ক্যালার পরপর। ফাইলের ক্রম বজায় থাকে।
+    /// ডুপ্লিকেট বাদ দেওয়ার Set<String> শুধু এই ফাংশনের ভেতরে থাকে, শেষে ছাড়া পায়। ফাইল খুলতে না পারলে nil।
+    private static func groupByLength(from url: URL) -> [Int: [UInt16]]? {
         var seen = Set<String>()
         seen.reserveCapacity(150_000)
         var grouped: [Int: [UInt16]] = [:]
+        var isFirstLine = true
 
-        for line in text.split(whereSeparator: { $0.isNewline }) {
-            guard let token = line.split(maxSplits: 1, omittingEmptySubsequences: true, whereSeparator: { $0 == " " || $0 == "\t" || $0 == "," }).first else { continue }
+        let opened = forEachLine(in: url) { (rawLine: String) -> Void in
+            var line = rawLine
+            if isFirstLine {
+                isFirstLine = false
+                if line.hasPrefix("\u{FEFF}") { line.removeFirst() }
+            }
+            guard let token = line.split(maxSplits: 1, omittingEmptySubsequences: true, whereSeparator: { $0 == " " || $0 == "\t" || $0 == "," }).first else { return }
             let word = String(token).precomposedStringWithCanonicalMapping
-            guard let scalars = DictionaryLoader.scalars(of: word), DictionaryLoader.containsBangla(scalars) else { continue }
+            guard let scalars = DictionaryLoader.scalars(of: word), DictionaryLoader.containsBangla(scalars) else { return }
             if seen.insert(word).inserted {
                 grouped[scalars.count, default: []].append(contentsOf: scalars)
             }
         }
-        return grouped
+        return opened ? grouped : nil
+    }
+
+    /// `bn_freq.txt` ("শব্দ সংখ্যা", ফাঁকা/ট্যাব দিয়ে আলাদা) লাইন ধরে পড়ে প্রতিটি শব্দ বাইনারি সার্চে খোঁজে; পেলে ফ্রিকোয়েন্সি বসায়।
+    /// তালিকায় নেই এমন শব্দ বাদ। একই শব্দ একাধিকবার থাকলে বড় সংখ্যাটি। ফাইল না থাকলে nil (সব ফ্রিকোয়েন্সি ০ ধরা হয়)।
+    private static func loadFrequencies(for storage: Storage) -> [UInt32]? {
+        guard let url = resourceURLs(named: "bn_freq").first else {
+            print("⚠️ bn_freq.txt পাওয়া যায়নি — ফ্রিকোয়েন্সি ছাড়াই চলবে।")
+            return nil
+        }
+
+        var freqs = [UInt32](repeating: 0, count: storage.count)
+
+        // বাইনারি সার্চের জন্য অস্থায়ী সাজানো সূচক (প্রতি দৈর্ঘ্যের পরিসরের ভেতরে); শেষে ছাড়া পায়।
+        // মূল buffer/starts-এর ক্রম বদলায় না, তাই সাজেশনের tie-break ক্রম অক্ষত থাকে।
+        var order = [Int32](repeating: 0, count: storage.count)
+        for index in 0..<storage.count { order[index] = Int32(index) }
+
+        var opened = false
+        storage.buffer.withUnsafeBufferPointer { (buf: UnsafeBufferPointer<UInt16>) -> Void in
+            for (_, range) in storage.ranges {
+                order[range].sort { (x: Int32, y: Int32) -> Bool in
+                    return storage.entry(Int(x), in: buf).lexicographicallyPrecedes(storage.entry(Int(y), in: buf))
+                }
+            }
+
+            opened = forEachLine(in: url) { (line: String) -> Void in
+                let parts = line.split(maxSplits: 2, omittingEmptySubsequences: true, whereSeparator: { $0 == " " || $0 == "\t" })
+                guard parts.count >= 2, let rawCount = UInt64(parts[1]) else { return }
+                let word = String(parts[0]).precomposedStringWithCanonicalMapping
+                guard let scalars = DictionaryLoader.scalars(of: word),
+                      let wordIndex = storage.find(scalars, sortedOrder: order, in: buf) else { return }
+                let value = UInt32(clamping: rawCount)
+                if value > freqs[wordIndex] { freqs[wordIndex] = value }
+            }
+        }
+
+        if !opened {
+            print("⚠️ bn_freq.txt খোলা যায়নি — ফ্রিকোয়েন্সি ছাড়াই চলবে।")
+            return nil
+        }
+        return freqs
     }
 
     // MARK: - Helpers
