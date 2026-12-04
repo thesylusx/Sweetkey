@@ -3,8 +3,8 @@ options:
   bundleIdPrefix: com.sweet
   deploymentTarget:
     iOS: "16.0"
-  # App Icon এবং Dictionary ডাউনলোড (xcodegen generate-এর আগে চলে)
-  preGenCommand: "sh Scripts/prepare_icon.sh && sh Scripts/download_dict.sh"
+  # App Icon, Dictionary ও বাংলা ভাষার ডেটা (ফ্রিকোয়েন্সি/n-gram/ইমোজি) ডাউনলোড (xcodegen generate-এর আগে চলে)
+  preGenCommand: "sh Scripts/prepare_icon.sh && sh Scripts/download_dict.sh && sh Scripts/download_lang_data.sh"
 
 settings:
   base:
