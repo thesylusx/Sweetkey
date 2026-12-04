@@ -4,36 +4,69 @@ import Foundation
 /// - প্রথম ব্যবহারে ব্যাকগ্রাউন্ডে লোড হয় (`preloadInBackground()`), তাই টাইপ আটকায় না।
 /// - লোড শেষ না হওয়া পর্যন্ত (বা ফাইল না থাকলে) সব কোয়েরি খালি/nil ফেরত দেয়; ক্র্যাশ করে না।
 /// - লাইনের প্রথম টোকেন (ফাঁকা/ট্যাব/কমা পর্যন্ত) নেওয়া হয়; বাংলা হরফ নেই এমন লাইন বাদ; সব শব্দ NFC-তে সাধারণীকৃত।
-/// - `words`: পুরো Set (পড়ার জন্য)। `nearestWord(to:)`: একটি অক্ষর বদল/যোগ/বাদ (দূরত্ব ১) করলে মেলে এমন শব্দ।
+/// - সংরক্ষণ: সব শব্দ একটি flat `[UInt16]` বাফারে পরপর (দৈর্ঘ্য অনুযায়ী সাজানো), সাথে শুরুর অফসেট ও দৈর্ঘ্যের অ্যারে — প্রতি শব্দে আলাদা String/Array নেই, মেমোরি কম।
+/// - `words`: পুরো Set (পড়ার জন্য; প্রতিবার ডাকলে বাফার থেকে বানানো হয়, তাই ঘন ঘন ডাকা ঠিক নয়)। `nearestWord(to:)`: একটি অক্ষর বদল/যোগ/বাদ (দূরত্ব ১) করলে মেলে এমন শব্দ।
 /// - `phoneticSuggestions(for:)`: ভুল বানান (Avro-র ফল) থেকে শুদ্ধ শব্দ খোঁজে — কার-চিহ্ন/হসন্ত/সমধ্বনির অক্ষরে কম খরচ (সাজেশন বারের জন্য, স্বয়ংক্রিয় বদলের জন্য নয়)।
 /// - `completions(forPrefix:)`: লেখা অংশ দিয়ে শুরু হওয়া শব্দ (শব্দ সম্পূর্ণ)।
 final class DictionaryLoader {
     static let shared = DictionaryLoader()
 
-    private struct Entry {
-        let word: String
-        let scalars: [UInt16]
+    /// সব শব্দ এক বাফারে। শব্দ-সূচক i-এর স্ক্যালার = buffer[starts[i] ..< starts[i] + lengths[i]]।
+    /// শব্দগুলো দৈর্ঘ্য অনুযায়ী পাশাপাশি; প্রতি দৈর্ঘ্যের ভেতরে ফাইলের ক্রম অপরিবর্তিত।
+    /// `ranges[দৈর্ঘ্য]` = ঐ দৈর্ঘ্যের শব্দ-সূচকের পরিসর।
+    private struct Storage {
+        var buffer: [UInt16] = []
+        var starts: [Int] = []
+        var lengths: [UInt16] = []
+        var ranges: [Int: Range<Int>] = [:]
+
+        var count: Int { return starts.count }
+
+        /// বাফারের ওপর বরাদ্দ-ছাড়া (zero-copy) স্লাইস; সূচক ০ থেকে শুরু
+        func entry(_ index: Int, in buf: UnsafeBufferPointer<UInt16>) -> UnsafeBufferPointer<UInt16> {
+            let start = starts[index]
+            return UnsafeBufferPointer(rebasing: buf[start..<(start + Int(lengths[index]))])
+        }
+
+        /// হুবহু এই স্ক্যালার-ক্রমের শব্দ আছে কি না (শুধু একই দৈর্ঘ্যের বাকেটে খোঁজে)
+        func contains(_ scalars: [UInt16]) -> Bool {
+            guard !scalars.isEmpty, let range = ranges[scalars.count] else { return false }
+            return buffer.withUnsafeBufferPointer { (buf: UnsafeBufferPointer<UInt16>) -> Bool in
+                for index in range {
+                    let candidate = entry(index, in: buf)
+                    if candidate.elementsEqual(scalars) { return true }
+                }
+                return false
+            }
+        }
     }
 
     private let lock = NSLock()
     private var started = false
     private var loaded = false
-    private var storedWords: Set<String> = []
-    private var buckets: [Int: [Entry]] = [:]
+    private var storage = Storage()
 
     private init() {}
 
-    /// লোড হওয়া সব শব্দ (লোড শেষ না হলে খালি)
+    /// লোড হওয়া সব শব্দ (লোড শেষ না হলে খালি)। প্রতিবার ডাকলে বাফার থেকে নতুন Set বানায় — ভারী।
     var words: Set<String> {
         lock.lock()
-        defer { lock.unlock() }
-        return storedWords
+        let snapshot = storage
+        lock.unlock()
+        var result = Set<String>()
+        result.reserveCapacity(snapshot.count)
+        snapshot.buffer.withUnsafeBufferPointer { (buf: UnsafeBufferPointer<UInt16>) -> Void in
+            for index in 0..<snapshot.count {
+                result.insert(String(decoding: snapshot.entry(index, in: buf), as: UTF16.self))
+            }
+        }
+        return result
     }
 
     var wordCount: Int {
         lock.lock()
         defer { lock.unlock() }
-        return storedWords.count
+        return storage.count
     }
 
     var isLoaded: Bool {
@@ -68,9 +101,12 @@ final class DictionaryLoader {
     func contains(_ word: String) -> Bool {
         preloadInBackground()
         let key = word.precomposedStringWithCanonicalMapping
+        guard let keyScalars = DictionaryLoader.scalars(of: key) else { return false }
         lock.lock()
-        defer { lock.unlock() }
-        return loaded && storedWords.contains(key)
+        let ready = loaded
+        let snapshot = storage
+        lock.unlock()
+        return ready && snapshot.contains(keyScalars)
     }
 
     /// তালিকার সবচেয়ে কাছের শব্দ। হুবহু মিললে সেটাই ফেরত; না মিললে দূরত্ব ≤ maxDistance-এর শব্দ; নইলে nil।
@@ -84,12 +120,11 @@ final class DictionaryLoader {
 
         lock.lock()
         let ready = loaded
-        let snapshotWords = storedWords
-        let snapshotBuckets = buckets
+        let snapshot = storage
         lock.unlock()
-        guard ready, !snapshotWords.isEmpty else { return nil }
+        guard ready, snapshot.count > 0 else { return nil }
 
-        if snapshotWords.contains(target) { return target }
+        if snapshot.contains(targetScalars) { return target }
 
         let firstScalar = targetScalars.first
         let length = targetScalars.count
@@ -101,29 +136,32 @@ final class DictionaryLoader {
             lengths.append(length + step)
         }
 
-        var best: String? = nil
-        var bestDistance = maxDistance + 1
+        return snapshot.buffer.withUnsafeBufferPointer { (buf: UnsafeBufferPointer<UInt16>) -> String? in
+            var best: String? = nil
+            var bestDistance = maxDistance + 1
 
-        for candidateLength in lengths {
-            guard let bucket = snapshotBuckets[candidateLength] else { continue }
-            for entry in bucket {
-                if requireSameFirstLetter && entry.scalars.first != firstScalar { continue }
+            for candidateLength in lengths {
+                guard let range = snapshot.ranges[candidateLength] else { continue }
+                for index in range {
+                    let entry = snapshot.entry(index, in: buf)
+                    if requireSameFirstLetter && entry.first != firstScalar { continue }
 
-                if maxDistance == 1 {
-                    if DictionaryLoader.isWithinOneEdit(targetScalars, entry.scalars) {
-                        return entry.word
-                    }
-                } else {
-                    let distance = DictionaryLoader.boundedDistance(targetScalars, entry.scalars, limit: bestDistance - 1)
-                    if distance < bestDistance {
-                        bestDistance = distance
-                        best = entry.word
+                    if maxDistance == 1 {
+                        if DictionaryLoader.isWithinOneEdit(targetScalars, entry) {
+                            return String(decoding: entry, as: UTF16.self)
+                        }
+                    } else {
+                        let distance = DictionaryLoader.boundedDistance(targetScalars, entry, limit: bestDistance - 1)
+                        if distance < bestDistance {
+                            bestDistance = distance
+                            best = String(decoding: entry, as: UTF16.self)
+                        }
                     }
                 }
+                if bestDistance <= 1 { break }
             }
-            if bestDistance <= 1 { break }
+            return best
         }
-        return best
     }
 
     // MARK: - Phonetic suggestions (সাজেশন বারের জন্য)
@@ -140,10 +178,9 @@ final class DictionaryLoader {
 
         lock.lock()
         let ready = loaded
-        let snapshotWords = storedWords
-        let snapshotBuckets = buckets
+        let snapshot = storage
         lock.unlock()
-        guard ready, !snapshotWords.isEmpty, !snapshotWords.contains(target) else { return [] }
+        guard ready, snapshot.count > 0, !snapshot.contains(targetScalars) else { return [] }
 
         let count = targetScalars.count
         let allowed: Double = count <= 4 ? 0.5 : (count <= 6 ? 1.2 : 1.6)
@@ -151,14 +188,17 @@ final class DictionaryLoader {
 
         var matches: [(cost: Double, word: String)] = []
         let lowerLength = max(2, count - 3)
-        for length in lowerLength...(count + 3) {
-            guard let bucket = snapshotBuckets[length] else { continue }
-            for entry in bucket {
-                if !DictionaryLoader.sameClass(entry.scalars[0], firstScalar) { continue }
-                if DictionaryLoader.isSingleUnrelatedSubstitution(targetScalars, entry.scalars) { continue }
-                let cost = DictionaryLoader.phoneticCost(targetScalars, entry.scalars, limit: allowed)
-                if cost <= allowed {
-                    matches.append((cost, entry.word))
+        snapshot.buffer.withUnsafeBufferPointer { (buf: UnsafeBufferPointer<UInt16>) -> Void in
+            for length in lowerLength...(count + 3) {
+                guard let range = snapshot.ranges[length] else { continue }
+                for index in range {
+                    let entry = snapshot.entry(index, in: buf)
+                    if !DictionaryLoader.sameClass(entry[0], firstScalar) { continue }
+                    if DictionaryLoader.isSingleUnrelatedSubstitution(targetScalars, entry) { continue }
+                    let cost = DictionaryLoader.phoneticCost(targetScalars, entry, limit: allowed)
+                    if cost <= allowed {
+                        matches.append((cost, String(decoding: entry, as: UTF16.self)))
+                    }
                 }
             }
         }
@@ -181,20 +221,25 @@ final class DictionaryLoader {
 
         lock.lock()
         let ready = loaded
-        let snapshotBuckets = buckets
+        let snapshot = storage
         lock.unlock()
         guard ready else { return [] }
 
-        var result: [String] = []
         let count = targetScalars.count
-        for length in (count + 1)...(count + 5) {
-            guard let bucket = snapshotBuckets[length] else { continue }
-            for entry in bucket where entry.scalars.starts(with: targetScalars) {
-                result.append(entry.word)
-                if result.count == limit { return result }
+        return snapshot.buffer.withUnsafeBufferPointer { (buf: UnsafeBufferPointer<UInt16>) -> [String] in
+            var result: [String] = []
+            for length in (count + 1)...(count + 5) {
+                guard let range = snapshot.ranges[length] else { continue }
+                for index in range {
+                    let entry = snapshot.entry(index, in: buf)
+                    if entry.starts(with: targetScalars) {
+                        result.append(String(decoding: entry, as: UTF16.self))
+                        if result.count == limit { return result }
+                    }
+                }
             }
+            return result
         }
-        return result
     }
 
     // MARK: - Loading
@@ -210,29 +255,63 @@ final class DictionaryLoader {
             }
         }
 
-        var set = Set<String>()
-        set.reserveCapacity(150_000)
-        var grouped: [Int: [Entry]] = [:]
+        var built = Storage()
 
-        if var text = content {
-            if text.hasPrefix("\u{FEFF}") { text.removeFirst() }
-            for line in text.split(whereSeparator: { $0.isNewline }) {
-                guard let token = line.split(maxSplits: 1, omittingEmptySubsequences: true, whereSeparator: { $0 == " " || $0 == "\t" || $0 == "," }).first else { continue }
-                let word = String(token).precomposedStringWithCanonicalMapping
-                guard let scalars = DictionaryLoader.scalars(of: word), DictionaryLoader.containsBangla(scalars) else { continue }
-                if set.insert(word).inserted {
-                    grouped[scalars.count, default: []].append(Entry(word: word, scalars: scalars))
+        if let text = content {
+            let grouped = DictionaryLoader.groupByLength(text)
+
+            var totalScalars = 0
+            var totalWords = 0
+            for (length, block) in grouped {
+                totalScalars += block.count
+                totalWords += block.count / length
+            }
+            built.buffer.reserveCapacity(totalScalars)
+            built.starts.reserveCapacity(totalWords)
+            built.lengths.reserveCapacity(totalWords)
+
+            for length in grouped.keys.sorted() {
+                guard let block = grouped[length], length > 0, length <= Int(UInt16.max) else { continue }
+                let wordsInBlock = block.count / length
+                let firstIndex = built.starts.count
+                var offset = built.buffer.count
+                built.buffer.append(contentsOf: block)
+                for _ in 0..<wordsInBlock {
+                    built.starts.append(offset)
+                    built.lengths.append(UInt16(length))
+                    offset += length
                 }
+                built.ranges[length] = firstIndex..<(firstIndex + wordsInBlock)
             }
         } else {
             print("⚠️ bangla_words.txt পাওয়া যায়নি — ফাইলটি Shared/ ফোল্ডারে আছে কি না ও Keyboard Extension target-এ যুক্ত কি না দেখুন।")
         }
 
         lock.lock()
-        storedWords = set
-        buckets = grouped
+        storage = built
         loaded = true
         lock.unlock()
+    }
+
+    /// ফাইলের লেখা পার্স করে: দৈর্ঘ্য -> ঐ দৈর্ঘ্যের সব (অনন্য) শব্দের স্ক্যালার পরপর। ফাইলের ক্রম বজায় থাকে।
+    /// ডুপ্লিকেট বাদ দেওয়ার Set<String> শুধু এই ফাংশনের ভেতরে থাকে, শেষে ছাড়া পায়।
+    private static func groupByLength(_ source: String) -> [Int: [UInt16]] {
+        var text = source
+        if text.hasPrefix("\u{FEFF}") { text.removeFirst() }
+
+        var seen = Set<String>()
+        seen.reserveCapacity(150_000)
+        var grouped: [Int: [UInt16]] = [:]
+
+        for line in text.split(whereSeparator: { $0.isNewline }) {
+            guard let token = line.split(maxSplits: 1, omittingEmptySubsequences: true, whereSeparator: { $0 == " " || $0 == "\t" || $0 == "," }).first else { continue }
+            let word = String(token).precomposedStringWithCanonicalMapping
+            guard let scalars = DictionaryLoader.scalars(of: word), DictionaryLoader.containsBangla(scalars) else { continue }
+            if seen.insert(word).inserted {
+                grouped[scalars.count, default: []].append(contentsOf: scalars)
+            }
+        }
+        return grouped
     }
 
     // MARK: - Helpers
@@ -253,7 +332,7 @@ final class DictionaryLoader {
     }
 
     /// দুটি অ্যারের দূরত্ব ঠিক ১ বা ০ কি না (একটি বদল / যোগ / বাদ) — কোনো মেমোরি বরাদ্দ ছাড়া
-    private static func isWithinOneEdit(_ a: [UInt16], _ b: [UInt16]) -> Bool {
+    private static func isWithinOneEdit(_ a: [UInt16], _ b: UnsafeBufferPointer<UInt16>) -> Bool {
         let la = a.count
         let lb = b.count
         if abs(la - lb) > 1 { return false }
@@ -283,7 +362,7 @@ final class DictionaryLoader {
     }
 
     /// Levenshtein (দূরত্ব ২+ এর জন্য; limit ছাড়ালে তাড়াতাড়ি থামে)
-    private static func boundedDistance(_ a: [UInt16], _ b: [UInt16], limit: Int) -> Int {
+    private static func boundedDistance(_ a: [UInt16], _ b: UnsafeBufferPointer<UInt16>, limit: Int) -> Int {
         if limit < 0 { return 0 }
         if abs(a.count - b.count) > limit { return limit + 1 }
         if a.isEmpty { return b.count }
@@ -359,7 +438,7 @@ final class DictionaryLoader {
     }
 
     /// সমান দৈর্ঘ্য, ঠিক একটি অমিল, আর সেই জোড়া সমধ্বনি/কার-চিহ্ন নয় (যেমন র ↔ ণ)
-    private static func isSingleUnrelatedSubstitution(_ a: [UInt16], _ b: [UInt16]) -> Bool {
+    private static func isSingleUnrelatedSubstitution(_ a: [UInt16], _ b: UnsafeBufferPointer<UInt16>) -> Bool {
         guard a.count == b.count else { return false }
         var mismatches = 0
         var pair: (UInt16, UInt16) = (0, 0)
@@ -373,7 +452,7 @@ final class DictionaryLoader {
     }
 
     /// ওজনযুক্ত দূরত্ব; limit ছাড়ালে তাড়াতাড়ি থামে
-    private static func phoneticCost(_ a: [UInt16], _ b: [UInt16], limit: Double) -> Double {
+    private static func phoneticCost(_ a: [UInt16], _ b: UnsafeBufferPointer<UInt16>, limit: Double) -> Double {
         let n = a.count
         let m = b.count
         guard n > 0, m > 0 else { return limit + 1 }
