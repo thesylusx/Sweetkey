@@ -244,6 +244,7 @@ final class AvroConverter {
 
     init() {
         DictionaryLoader.shared.preloadInBackground()
+        BanglishDictionary.preload()
     }
 
     /// একটি শব্দ রূপান্তর (কিবোর্ডের স্পেস/সাজেশন কমিট এটা ডাকে)।

@@ -10,7 +10,58 @@ enum BanglishDictionary {
         guard !word.isEmpty else { return nil }
         let tail = String(word.dropFirst())
         guard tail == tail.lowercased() else { return nil }
-        return table[word.lowercased()]
+        let key = word.lowercased()
+        return table[key] ?? massive[key]
+    }
+
+    // MARK: - বড় অভিধান (banglish_dict.txt)
+
+    private final class BundleToken {}
+
+    /// লাইন-প্রতি ফরম্যাট: `banglish bangla` অথবা `banglish bangla frequency`; `#` দিয়ে শুরু লাইন মন্তব্য।
+    /// একই banglish-এর একাধিক এন্ট্রিতে বেশি frequency জেতে (সমান হলে আগেরটা)।
+    /// প্রথম ব্যবহারে একবারই লোড হয় (thread-safe lazy static)। ফাইল না থাকলে খালি।
+    private static let massive: [String: String] = loadMassive()
+
+    /// ব্যাকগ্রাউন্ডে আগেভাগে লোড (প্রথম কিস্ট্রোকে যেন আটকে না যায়)
+    static func preload() {
+        DispatchQueue.global(qos: .utility).async { _ = massive }
+    }
+
+    private static func loadMassive() -> [String: String] {
+        let name = "banglish_dict", ext = "txt"
+        guard let url = Bundle.main.url(forResource: name, withExtension: ext)
+                ?? Bundle(for: BundleToken.self).url(forResource: name, withExtension: ext),
+              let data = try? Data(contentsOf: url, options: .alwaysMapped) else { return [:] }
+
+        var words: [String: String] = [:]
+        var best: [String: Int] = [:]   // শুধু লোডের সময় লাগে, শেষে ফেলে দেওয়া হয়
+        data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+            let bytes = raw.bindMemory(to: UInt8.self)
+            // UTF-8 BOM থাকলে বাদ
+            var lineStart = (bytes.count >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF) ? 3 : 0
+            // mmap করা বাইট থেকে এক লাইন করে পড়া — পুরো ফাইল কখনো একটা String হয় না
+            for index in 0...bytes.count {
+                guard index == bytes.count || bytes[index] == 0x0A else { continue }
+                if index > lineStart {
+                    let line = String(decoding: UnsafeBufferPointer(rebasing: bytes[lineStart..<index]), as: UTF8.self)
+                    ingest(line, into: &words, best: &best)
+                }
+                lineStart = index + 1
+            }
+        }
+        return words
+    }
+
+    private static func ingest(_ line: String, into words: inout [String: String], best: inout [String: Int]) {
+        guard !line.hasPrefix("#") else { return }
+        let parts = line.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\r" })
+        guard parts.count >= 2 else { return }
+        let key = parts[0].lowercased()
+        let freq = parts.count >= 3 ? (Int(parts[2]) ?? 0) : 0
+        if let current = best[key], current >= freq { return }
+        words[key] = String(parts[1])
+        best[key] = freq
     }
 
     /// প্রিফিক্স দিয়ে সাজেশন (অভিধানের শব্দ থেকে)
@@ -30,7 +81,7 @@ enum BanglishDictionary {
         return result
     }
 
-    /// সব (ইংরেজি, বাংলা) জোড়া — অক্ষর-ক্রমে সাজানো (ফাজি ম্যাচিং এটা ব্যবহার করে)
+    /// সব (ইংরেজি, বাংলা) জোড়া — অক্ষর-ক্রমে সাজানো (ফাজি ম্যাচিং এটা ব্যবহার করে)
     static func allPairs() -> [(String, String)] {
         var result: [(String, String)] = []
         for key in table.keys.sorted() {
@@ -41,7 +92,7 @@ enum BanglishDictionary {
         return result
     }
 
-    /// "ইংরেজি:বাংলা" ফরম্যাটের ফাঁকা-দিয়ে-আলাদা তালিকা থেকে জোড়া বানায় (বাংলা অংশে ফাঁকা থাকা চলবে না)
+    /// "ইংরেজি:বাংলা" ফরম্যাটের ফাঁকা-দিয়ে-আলাদা তালিকা থেকে জোড়া বানায় (বাংলা অংশে ফাঁকা থাকা চলবে না)
     private static func parseCompact(_ raw: String) -> [(String, String)] {
         var result: [(String, String)] = []
         for token in raw.split(whereSeparator: { $0.isWhitespace }) {
@@ -137,7 +188,7 @@ enum BanglishDictionary {
     // একই key দুবার থাকলে আগেরটা (উপরের pairs) জেতে।
 
     private static let extraEntries = """
-        number:নাম্বার time:টাইম date:ডেট day:ডে week:উইক problem:প্রবলেম solution:সলিউশন question:কোয়েশ্চেন answer:আনসার point:পয়েন্ট
+        number:নাম্বার time:টাইম date:ডেট day:ডে week:উইক problem:প্রবলেম solution:সলিউশন question:কোয়েশ্চন answer:আনসার point:পয়েন্ট
         idea:আইডিয়া plan:প্ল্যান team:টিম group:গ্রুপ friend:ফ্রেন্ড family:ফ্যামিলি party:পার্টি birthday:বার্থডে gift:গিফট surprise:সারপ্রাইজ
         tension:টেনশন life:লাইফ love:লাভ smart:স্মার্ট style:স্টাইল fashion:ফ্যাশন look:লুক cute:কিউট hot:হট cool:কুল
         fresh:ফ্রেশ fast:ফাস্ট slow:স্লো super:সুপার special:স্পেশাল normal:নরমাল simple:সিম্পল easy:ইজি hard:হার্ড free:ফ্রি
@@ -168,7 +219,7 @@ enum BanglishDictionary {
         unpaid:আনপেইড credit:ক্রেডিট debit:ডেবিট loan:লোন interest:ইন্টারেস্ট saving:সেভিং savings:সেভিংস deposit:ডিপোজিট withdraw:উইথড্র transfer:ট্রান্সফার
         transaction:ট্রানজ্যাকশন receipt:রিসিপ্ট memo:মেমো voucher:ভাউচার coupon:কুপন offer:অফার sale:সেল brand:ব্র্যান্ড quality:কোয়ালিটি original:অরিজিনাল
         fake:ফেইক warranty:ওয়ারেন্টি guarantee:গ্যারান্টি return:রিটার্ন refund:রিফান্ড exchange:এক্সচেঞ্জ courier:কুরিয়ার parcel:পার্সেল shipping:শিপিং cod:সিওডি
-        cart:কার্ট wishlist:উইশলিস্ট category:ক্যাটাগরি collection:কালেকশন variant:ভ্যারিয়েন্ট sample:স্যাম্পল demo:ডেমো trial:ট্রায়াল subscription:সাবস্ক্রিপশন premium:প্রিমিয়াম
+        cart:কার্ট wishlist:ইউশলিস্ট category:ক্যাটাগরি collection:কালেকশন variant:ভ্যারিয়েন্ট sample:স্যাম্পল demo:ডেমো trial:ট্রায়াল subscription:সাবস্ক্রিপশন premium:প্রিমিয়াম
         pro:প্রো lite:লাইট plus:প্লাস business:বিজনেস company:কোম্পানি partner:পার্টনার owner:ওনার seller:সেলার buyer:বায়ার supplier:সাপ্লায়ার
         vendor:ভেন্ডর agent:এজেন্ট staff:স্টাফ salary:স্যালারি bonus:বোনাস commission:কমিশন contract:কন্ট্রাক্ট agreement:এগ্রিমেন্ট license:লাইসেন্স
 
@@ -190,7 +241,7 @@ enum BanglishDictionary {
         motorcycle:মোটরসাইকেল scooter:স্কুটার cycle:সাইকেল truck:ট্রাক van:ভ্যান taxi:ট্যাক্সি cng:সিএনজি ambulance:অ্যাম্বুলেন্স pickup:পিকআপ tractor:ট্রাক্টর lorry:লরি
         launch:লঞ্চ ship:শিপ plane:প্লেন flight:ফ্লাইট airport:এয়ারপোর্ট station:স্টেশন stand:স্ট্যান্ড signal:সিগন্যাল traffic:ট্রাফিক petrol:পেট্রোল diesel:ডিজেল
         octane:অকটেন fuel:ফুয়েল gear:গিয়ার clutch:ক্লাচ tank:ট্যাংক tyre:টায়ার horn:হর্ন mirror:মিরর indicator:ইন্ডিকেটর speed:স্পিড mileage:মাইলেজ
-        parking:পার্কিং garage:গ্যারেজ workshop:ওয়ার্কশপ spare:স্পেয়ার parts:পার্টস accessories:অ্যাক্সেসরিজ exhaust:এক্সহস্ট silencer:সাইলেন্সার spring:স্প্রিং bearing:বিয়ারিং piston:পিস্টন
+        parking:পার্কিং garage:গ্যারাজ workshop:ওয়ার্কশপ spare:স্পেয়ার parts:পার্টস accessories:অ্যাক্সেসরিজ exhaust:এক্সহস্ট silencer:সাইলেন্সার spring:স্প্রিং bearing:বিয়ারিং piston:পিস্টন
         filter:ফিল্টার sensor:সেন্সর abs:এবিএস disc:ডিস্ক tubeless:টিউবলেস sprocket:স্প্রকেট pump:পাম্প motor:মোটর washer:ওয়াশার nozzle:নজল pressure:প্রেশার
 
         layout:লেআউট sketch:স্কেচ drawing:ড্রয়িং model:মডেল render:রেন্ডার vector:ভেক্টর raster:রাস্টার layer:লেয়ার scale:স্কেল dimension:ডাইমেনশন
