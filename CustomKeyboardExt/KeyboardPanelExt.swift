@@ -312,6 +312,11 @@ extension KeyboardViewController: SuggestionBarDelegate {
 
         if isBanglaMode {
             let raw = currentBuffer
+            // বাফারে Banglish আছে + বাংলা সাজেশন ট্যাপ: শেখা + বসানো (commitSuggestion নিজেই afterTextChange ডাকে)
+            if !raw.isEmpty, suggestion != raw {
+                commitSuggestion(suggestion)
+                return
+            }
             currentBuffer = ""
             let language: BanglaPhoneticEngine.Language = (!raw.isEmpty && suggestion == raw) ? .english : .bangla
             insertSuggestedWord(suggestion, replacing: "", language: language)

@@ -248,6 +248,21 @@ extension KeyboardViewController {
         return String(chars.reversed())
     }
 
+    /// সাজেশন বারে ট্যাপ করলে এটা ডাকতে হবে (বাংলা মোড, বাফার সক্রিয়)।
+    /// বাফারের Banglish → নির্বাচিত বাংলা শব্দ শেখে, তারপর বসায়।
+    func commitSuggestion(_ word: String) {
+        let folded = BanglaPhoneticEngine.foldCase(currentBuffer)
+        currentBuffer = ""
+        // ডিফল্ট ফলের সাথে মিললে শেখার দরকার নেই
+        if !folded.isEmpty, converter.convertWord(folded, isStandardContext: false) != word {
+            LearnedBanglishStore.save(folded, bangla: word)
+        }
+        textDocumentProxy.insertText(word + " ")
+        learnedWords.record(word: word, language: .bangla)
+        suggestionBar.clear()
+        afterTextChange()
+    }
+
     func insertSuggestedWord(_ word: String, replacing prefix: String, language: BanglaPhoneticEngine.Language) {
         for _ in 0..<prefix.count {
             textDocumentProxy.deleteBackward()

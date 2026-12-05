@@ -166,9 +166,36 @@ private enum TightFuzzy {
     }
 }
 
+// MARK: - ইউজারের শেখানো ম্যাপিং (tyap → ট্যাপ)
+
+enum LearnedBanglishStore {
+    private static let storeKey = "sweetkey.learnedBanglish"
+    private static let lock = NSLock()
+    private static var cache: [String: String] =
+        UserDefaults.standard.dictionary(forKey: storeKey) as? [String: String] ?? [:]
+
+    /// হুবহু মিল আগে; না পেলে শেষের একটি 'e' বাদ দিয়ে (tyape → tyap)
+    static func lookup(_ typed: String) -> String? {
+        let key = typed.lowercased()
+        lock.lock(); defer { lock.unlock() }
+        if let hit = cache[key] { return hit }
+        if key.count > 3, key.hasSuffix("e"), let hit = cache[String(key.dropLast())] { return hit }
+        return nil
+    }
+
+    static func save(_ typed: String, bangla: String) {
+        let key = typed.lowercased()
+        guard key.count >= 2, key.allSatisfy({ $0.isASCII && $0.isLetter }) else { return }
+        lock.lock(); defer { lock.unlock() }
+        cache[key] = bangla
+        UserDefaults.standard.set(cache, forKey: storeKey)
+    }
+}
+
 // MARK: - একীভূত কনভার্টার
 
 /// কিবোর্ড ও ভয়েস দুটোই এটা ব্যবহার করে। ক্রম (`convertWord`):
+/// ক) ইউজারের শেখানো ম্যাপিং (`LearnedBanglishStore`) — সবার আগে
 /// ০) অভিধান-অগ্রাধিকার: শুধু প্রথম অক্ষর বড় হাতের হলে (যেমন `Tumi`) অভিধানের শব্দ জেতে — `Tumi` = `তুমি`; `টুমি` চাইলে সাজেশন বার থেকে বাছুন
 /// ১) Banglish অভিধান (default → ডিফল্ট) + `loanExtras` (auto → অটো, mobile → মোবাইল)
 /// ২) Avro ইঞ্জিন (+ অবৈধ যুক্তাক্ষর ঠিক) — **এটাই চূড়ান্ত ফল; স্পেসে আর কিছু বদলানো হয় না**
@@ -228,6 +255,9 @@ final class AvroConverter {
 
     private func convert(_ raw: String, autoCorrect: Bool) -> String {
         guard !raw.isEmpty else { return raw }
+
+        // ক) learned ম্যাপিং আগে (tyap / tyape → ট্যাপ)
+        if let learned = LearnedBanglishStore.lookup(raw) { return learned }
 
         // ০) অভিধান-অগ্রাধিকার: ফোনেটিক নিয়ম (T = ট) এর আগে — Tumi = তুমি
         if raw != raw.lowercased(), onlyFirstLetterCapital(raw),
