@@ -20,15 +20,15 @@
 |---|---|
 | `App/` | Host App (SwiftUI): Settings UI, Voice Input, Sticker Maker |
 | `CustomKeyboardExt/` | Keyboard Extension (UIKit): কিবোর্ড, `BanglaPhoneticEngine.swift`, প্যানেল |
-| `Shared/` | থিম, `KeyboardSettings`, AI, `AvroConverter`, `DictionaryLoader`, `BanglaFuzzyMatcher`, `BanglishDictionary` |
+| `Shared/` | থিম, `KeyboardSettings`, AI, `AvroConverter`, `DictionaryLoader`, `BigramPredictor`, `BanglaFuzzyMatcher`, `BanglishDictionary` |
 
 XcodeGen (`project.yml`) দিয়ে project তৈরি; unsigned IPA, ইউজার নিজে sign করেন। iOS 16.0+, Swift 5.9।
 
 **KeyboardViewController চার ফাইলে ভাগ** (সদস্য `private` নয়; stored property শুধু মূল ফাইলে; প্রতি ফাইল <১৫KB):
 - `KeyboardViewController.swift`: services (`converter`, `learnedWords`, `aiService`, `clipboard`), state (`context`, `isBanglaMode`, `currentBuffer`), lifecycle, `setupUI`, `reloadSettings`, `syncContext`
 - `KeyboardLayoutExt.swift`: কী-র সারি, callout, শিফট UI
-- `KeyboardTypingExt.swift`: টাইপিং, ডিলিট, ট্র্যাকপ্যাড, `commitBuffer()`, অটো-শিফট
-- `KeyboardPanelExt.swift`: সাজেশন, প্যানেল, টোস্ট, সব delegate
+- `KeyboardTypingExt.swift`: টাইপিং, ডিলিট, ট্র্যাকপ্যাড, `commitBuffer()`, অটো-শিফট, `lastBanglaWordBeforeSpace()`
+- `KeyboardPanelExt.swift`: সাজেশন (`refreshSuggestions`, `showNextWordPredictions`), প্যানেল, টোস্ট, সব delegate
 
 **টাইপিং প্রবাহ (বাংলা মোড):**
 1. অক্ষর → `currentBuffer` জমা হয়
@@ -37,6 +37,7 @@ XcodeGen (`project.yml`) দিয়ে project তৈরি; unsigned IPA, ই
 4. `converter.convertWord(folded, isStandardContext: context == .standard)`
 5. ভেতরে: অভিধান-অগ্রাধিকার → Avro ইঞ্জিন → `BanglaConjunctRules` → অটো-কারেক্ট (`DictionaryLoader.getBestAutoCorrection`)
 6. ফল insert → `learnedWords.record(word:language:)`
+7. বাফার খালি হলে (স্পেসের পর) `refreshSuggestions()` → `showNextWordPredictions()` (Step 6)
 
 **অভিধান ও শেখা শব্দ:**
 - `DictionaryLoader` (`Shared/`): flat `UInt16` buffer, লাইন-বাই-লাইন লোড, `bn_freq.txt` থেকে frequency। ব্যাকগ্রাউন্ডে লোড হয়, ফাইল না থাকলে ক্র্যাশ নয়।
@@ -58,14 +59,22 @@ XcodeGen (`project.yml`) দিয়ে project তৈরি; unsigned IPA, ই
 - `KeyboardViewController.swift` (`viewDidLoad`): `AvroConverter.isLearnedWord = { [weak self] word in self?.learnedWords.contains(word) ?? false }`। অর্থাৎ ইউজারের শেখা শব্দ আর "ভুল" ধরে বদলানো হবে না।
 - `LearnedWordsManager.swift`: নতুন `contains(_:)`।
 
+**Step 6 — Next-word prediction (commit `707ae14` + `0348000`, `main`) — build সফল, ডিভাইসে যাচাইকৃত ও কাজ করছে:**
+- `Shared/BigramPredictor.swift` (নতুন): `bn_bigrams.txt` (`শব্দ১ শব্দ২ গণনা`, গণনার বড় থেকে ছোট, ৮০,০০০ লাইন) ৬৪KB টুকরোয় stream; লাইনের শুরু বাইটে prefix মিলিয়ে শীর্ষ ৮ রাখে; ৩২-এন্ট্রির cache (`NSLock`)। ফাইল না থাকলে `[]`।
+- `AvroConverter.getNextWordPredictions(for:limit:)`: `BigramPredictor`-এর পাতলা wrapper।
+- `KeyboardTypingExt.lastBanglaWordBeforeSpace()`: `documentContextBeforeInput` থেকে শেষ বাংলা শব্দ (তার পরে ঠিক একটি স্পেস থাকলে)। stored property নেই; `commitBuffer()` ও অটো-কারেক্ট অপরিবর্তিত।
+- `KeyboardPanelExt.showNextWordPredictions()`: `refreshSuggestions()`-এ বাফার খালি হলে ডাকে; ব্যাকগ্রাউন্ডে প্রেডিকশন আনে, ফিরে অবস্থা (বাফার, শব্দ, AI আউটপুট) না বদলালে দেখায়। শুধু বাংলা মোড, `context == .standard`, কীবোর্ড প্যানেল খোলা থাকলে।
+- `download_lang_data.sh` ও `project.yml` বদল লাগেনি: `Shared/`-এর `.txt` স্বয়ংক্রিয়ভাবে bundle-এ যায়।
+
 ## ৪. বর্তমান সত্যিকারের অবস্থা (ডিভাইস অনুযায়ী)
 
 - অটো-কারেক্ট **ON**।
 - অভিধান: **৯৩,৬৭২ শব্দ**, memory ≈৩০MB।
+- পরবর্তী-শব্দ প্রেডিকশন **চালু ও কাজ করছে** (স্পেসের পর সাজেশন বারে ৩টি)। ডেটা সংবাদ-ধাঁচের, তাই প্রেডিকশনও সংবাদের ভাষার দিকে ঝুঁকে।
 - "Reset Learned Words" বাটন **আছে**।
-- `bn_freq.txt` ও `bangla_words.txt` repo-তে commit করা নেই; build-এর আগে `Scripts/download_lang_data.sh` এগুলো `Shared/` ফোল্ডারে নামায়।
+- `bn_freq.txt`, `bn_bigrams.txt` ও `bangla_words.txt` repo-তে commit করা নেই; build-এর আগে `Scripts/download_lang_data.sh` এগুলো `Shared/` ফোল্ডারে নামায়।
 - **App Group কাজ করে না** (ইউজারের নিজস্ব Apple Developer অ্যাকাউন্ট নেই, শেয়ার্ড সার্টিফিকেটের profile-এ আমাদের group নেই)। সব সেটিংস `UserDefaults.standard`-এ, কিবোর্ডের ভেতরের ⚙️ `SettingsPanel` থেকেই বদলাতে হয়; Host App থেকে কিবোর্ডে ডেটা যায় না।
-- Step 5 (hooks wiring) ডিভাইসে চালিয়ে যাচাই হয়েছে, ঠিকভাবে কাজ করছে।
+- Step 5 (hooks wiring) ও Step 6 (next-word prediction) ডিভাইসে চালিয়ে যাচাই হয়েছে, ঠিকভাবে কাজ করছে।
 
 ## ৫. ধরে রাখার ডিজাইন সিদ্ধান্ত
 
@@ -76,16 +85,16 @@ XcodeGen (`project.yml`) দিয়ে project তৈরি; unsigned IPA, ই
 - **গ্লাস UI:** `view` স্বচ্ছ, পেছনে `blurView`, থিমের রং ৪৫% tint।
 - **থিম:** ৮টি preset (`dark`, `light`, `neon`, `amoled`, `pink`, `blue`, `forest`, `sunset`) আছে; `SettingsPanel` এখন শুধু Dark/Light/Neon দেখায়।
 - `BanglaPhoneticEngine.swift` (~২৭ KB) এখনো বড়; ইঞ্জিনের অভিধানের একটি অনুলিপি `AvroConverter.priorityWords`-এ আছে (ইঞ্জিনে শব্দ যোগ করলে এখানেও করুন)।
+- **প্রেডিকশনে শেষ শব্দ stored property-তে নয়**, প্রতিবার `documentContextBeforeInput` থেকে বের হয় (সাজেশন ট্যাপ, ডিলিট ইত্যাদি সব পথে ঠিক থাকে)।
 
 ## ৬. বাকি (PENDING) — একটি একটি করে
 
-1. **Next-word prediction** (`bn_bigrams.txt` ব্যবহার করে) — **#১ অগ্রাধিকার**।
-2. **বাকি ৫টি থিম** `SettingsPanel`-এ যোগ: AMOLED, Pink, Blue, Forest, Sunset।
-3. `BanglishDictionary` সম্প্রসারণ (≥৫০০ কমন ইংরেজি শব্দ)।
-4. `SettingsPanel`-এর বাকি: সাউন্ড টগল, Gemini key ফিল্ড, নাম্বার রো টগল, ইমোজি বাটন লুকানো, কী প্রিভিউ।
-5. `BanglaPhoneticEngine` ভাগ + `knownWord(for:)` যোগ (অনুলিপি তুলে দিতে)।
-6. Custom Color Picker (অগ্রাধিকার কম)।
-7. `KeyboardSettings`-এর নিষ্ক্রিয় stub (`suiteName`, `appGroupAvailable`…)-এর বাকি কল `grep` করে সরানো।
+1. **বাকি ৫টি থিম** `SettingsPanel`-এ যোগ: AMOLED, Pink, Blue, Forest, Sunset — **#১ অগ্রাধিকার**।
+2. `BanglishDictionary` সম্প্রসারণ (≥৫০০ কমন ইংরেজি শব্দ)।
+3. `SettingsPanel`-এর বাকি: সাউন্ড টগল, Gemini key ফিল্ড, নাম্বার রো টগল, ইমোজি বাটন লুকানো, কী প্রিভিউ।
+4. `BanglaPhoneticEngine` ভাগ + `knownWord(for:)` যোগ (অনুলিপি তুলে দিতে)।
+5. Custom Color Picker (অগ্রাধিকার কম)।
+6. `KeyboardSettings`-এর নিষ্ক্রিয় stub (`suiteName`, `appGroupAvailable`…)-এর বাকি কল `grep` করে সরানো।
 
 ## ৭. জানা সীমাবদ্ধতা
 
@@ -95,3 +104,4 @@ XcodeGen (`project.yml`) দিয়ে project তৈরি; unsigned IPA, ই
 - Quick Backspace বাংলায় মাঝে এক অক্ষর কম/বেশি মুছতে পারে।
 - GIF/স্টিকার কপি-পেস্ট পদ্ধতি (Full Access লাগে)।
 - `bn-BD` স্পিচ সমর্থিত না হলে ইংরেজি রিকগনাইজার + ফোনেটিক রূপান্তর।
+- পরবর্তী-শব্দ প্রেডিকশন সংবাদ-ধাঁচের ডেটা থেকে; প্রথম ৮০,০০০ বাইগ্রাম, তাই বিরল শব্দের পরে প্রেডিকশন নাও আসতে পারে।
