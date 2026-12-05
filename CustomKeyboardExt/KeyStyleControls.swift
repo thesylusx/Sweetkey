@@ -1,9 +1,11 @@
 import UIKit
 
-/// ⚙️ প্যানেলের "Key Style" অংশ: কোণা, বর্ডার, গ্লো ও গ্লাস (স্বচ্ছতা) স্লাইডার + রিসেট।
-/// স্লাইডার টানার সাথে সাথে মান সেভ হয় ও সব কী লাইভ বদলায় (`KeyboardSettings.keyStyleDidChangeNotification`)।
+/// ⚙️ প্যানেলের "Key Style" অংশ: লাইভ প্রিভিউ + কোণা, বর্ডার, গ্লো ও গ্লাস (স্বচ্ছতা) স্লাইডার + রিসেট।
+/// স্লাইডার টানার সাথে সাথে মান সেভ হয় ও সব কী (সাথে নিচের নমুনা কী) লাইভ বদলায় (`KeyboardSettings.keyStyleDidChangeNotification`)।
+/// নমুনা কী দরকার, কারণ সেটিংস প্যানেল খোলা থাকলে আসল কীগুলো লুকানো থাকে।
 /// থিম বদলালে স্লাইডার সেই থিমের ডিফল্টে সরে যায় (ইউজার আগে নিজে বদলালে সেই মান থাকে); রিসেট বাটন সব ওভাররাইড মোছে।
-final class KeyStyleControls: UIStackView {
+/// (UIStackView subclass নয়, কারণ সেখানে `init(coder:)` failable/non-failable সমস্যা হয়—তাই UIView + ভেতরে stack।)
+final class KeyStyleControls: UIView {
 
     private final class Row {
         let kind: KeyboardSettings.KeyStyleValue
@@ -19,7 +21,15 @@ final class KeyStyleControls: UIStackView {
         }
     }
 
+    private let stack = UIStackView()
     private let header = UILabel()
+    private let previewStack = UIStackView()
+    /// স্লাইডার টানলে লাইভ দেখানোর নমুনা কী (সেটিংস খোলা থাকলে আসল কী লুকানো থাকে)
+    private let previewKeys: [KeyButton] = [
+        KeyButton(id: "a", kind: .letter),
+        KeyButton(id: "b", kind: .letter),
+        KeyButton(id: "shift", kind: .function)
+    ]
     private let resetButton = UIButton(type: .system)
     private let rows: [Row] = [
         Row(kind: .cornerRadius, name: "Key Corner (কোণা)"),
@@ -31,12 +41,33 @@ final class KeyStyleControls: UIStackView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        axis = .vertical
-        spacing = 10
+
+        stack.axis = .vertical
+        stack.spacing = 10
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: topAnchor),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor)
+        ])
 
         header.text = "Key Style"
         header.font = .systemFont(ofSize: 14, weight: .medium)
-        addArrangedSubview(header)
+        stack.addArrangedSubview(header)
+
+        previewKeys[0].setKeyTitle("A")
+        previewKeys[1].setKeyTitle("ক")
+        previewKeys[2].setSymbol("shift")
+        previewStack.axis = .horizontal
+        previewStack.distribution = .fillEqually
+        for key in previewKeys {
+            key.isUserInteractionEnabled = false
+            previewStack.addArrangedSubview(key)
+        }
+        previewStack.heightAnchor.constraint(equalToConstant: 52).isActive = true
+        stack.addArrangedSubview(previewStack)
 
         for (index, row) in rows.enumerated() {
             row.title.font = .systemFont(ofSize: 13, weight: .regular)
@@ -52,14 +83,14 @@ final class KeyStyleControls: UIStackView {
             let block = UIStackView(arrangedSubviews: [top, row.slider])
             block.axis = .vertical
             block.spacing = 2
-            addArrangedSubview(block)
+            stack.addArrangedSubview(block)
         }
 
         resetButton.setTitle("↺ Key Style রিসেট (থিমের ডিফল্ট)", for: .normal)
         resetButton.titleLabel?.font = .systemFont(ofSize: 14, weight: .semibold)
         resetButton.contentHorizontalAlignment = .leading
         resetButton.addTarget(self, action: #selector(resetTapped), for: .touchUpInside)
-        addArrangedSubview(resetButton)
+        stack.addArrangedSubview(resetButton)
 
         syncValues()
     }
@@ -73,6 +104,7 @@ final class KeyStyleControls: UIStackView {
     func applyTheme(_ newTheme: KeyboardTheme) {
         theme = newTheme
         header.textColor = newTheme.toolbarText
+        for key in previewKeys { key.applyTheme(newTheme) }
         for row in rows {
             row.title.textColor = newTheme.toolbarText
             row.value.textColor = newTheme.keyText
@@ -86,6 +118,7 @@ final class KeyStyleControls: UIStackView {
     /// প্যানেল দেখানোর আগে বর্তমান থিম ও সেভ করা মান থেকে স্লাইডার সাজায়
     func reload() {
         theme = ThemeManager.shared.currentTheme
+        for key in previewKeys { key.applyTheme(theme) }
         syncValues()
     }
 
