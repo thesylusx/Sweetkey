@@ -234,6 +234,20 @@ extension KeyboardViewController {
         }
     }
 
+    /// কার্সারের ঠিক আগের সম্পূর্ণ বাংলা শব্দ — শুধু যখন তার পরে ঠিক একটি স্পেস আছে (যেমন "আমি ")।
+    /// নেক্সট-ওয়ার্ড প্রেডিকশনের ইনপুট। বাংলা হরফ ছাড়া কিছু পেলে (যতি, ইংরেজি, দ্বিতীয় স্পেস) nil।
+    func lastBanglaWordBeforeSpace() -> String? {
+        let before = textDocumentProxy.documentContextBeforeInput ?? ""
+        guard before.last == " " else { return nil }
+        var chars: [Character] = []
+        for character in before.dropLast().reversed() {
+            let isBangla = character.unicodeScalars.contains { $0.value >= 0x0980 && $0.value <= 0x09FF }
+            if isBangla { chars.append(character) } else { break }
+        }
+        guard !chars.isEmpty else { return nil }
+        return String(chars.reversed())
+    }
+
     func insertSuggestedWord(_ word: String, replacing prefix: String, language: BanglaPhoneticEngine.Language) {
         for _ in 0..<prefix.count {
             textDocumentProxy.deleteBackward()

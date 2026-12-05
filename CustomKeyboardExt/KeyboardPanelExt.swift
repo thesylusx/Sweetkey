@@ -13,7 +13,7 @@ extension KeyboardViewController {
 
         if isBanglaMode {
             guard !currentBuffer.isEmpty else {
-                suggestionBar.clear()
+                showNextWordPredictions()
                 return
             }
             let raw = currentBuffer
@@ -34,6 +34,27 @@ extension KeyboardViewController {
             var list: [String] = [prefix]
             list += learnedWords.suggestions(for: prefix, language: .english)
             suggestionBar.update(suggestions: unique(list, limit: 4))
+        }
+    }
+
+    /// বাফার খালি (এইমাত্র স্পেস পড়েছে) হলে সাজেশন বারে পরের-শব্দ অনুমান দেখায়।
+    /// ফাইল-স্ক্যান ব্যাকগ্রাউন্ডে চলে (main thread ব্লক হয় না); ফল ফিরলে অবস্থা বদলে গেলে (নতুন অক্ষর, অন্য শব্দ,
+    /// AI আউটপুট) আর দেখানো হয় না। শুধু বাংলা মোড, সাধারণ টেক্সট ফিল্ড, কীবোর্ড প্যানেল খোলা থাকলে।
+    func showNextWordPredictions() {
+        suggestionBar.clear()
+        guard isBanglaMode, panel == .keys, context == .standard,
+              let word = lastBanglaWordBeforeSpace() else { return }
+
+        let converter = self.converter
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let predictions = converter.getNextWordPredictions(for: word, limit: 3)
+            DispatchQueue.main.async {
+                guard let self = self, !predictions.isEmpty,
+                      self.isBanglaMode, self.currentBuffer.isEmpty,
+                      self.aiOutputs.isEmpty, self.nonInsertable.isEmpty,
+                      self.lastBanglaWordBeforeSpace() == word else { return }
+                self.suggestionBar.update(suggestions: predictions)
+            }
         }
     }
 
