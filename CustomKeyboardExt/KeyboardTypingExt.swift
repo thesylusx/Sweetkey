@@ -206,7 +206,7 @@ extension KeyboardViewController {
         // case-insensitive: Tumi / TUMI / tumi একই ফল (T = t)
         let folded = BanglaPhoneticEngine.foldCase(raw)
         // AvroConverter: Banglish অভিধান -> Avro ইঞ্জিন -> অবৈধ যুক্তাক্ষর ঠিক
-        let converted = converter.convertWord(folded)
+        let converted = converter.convertWord(folded, isStandardContext: context == .standard)
         textDocumentProxy.insertText(converted)
         learnedWords.record(word: converted, language: .bangla)
         suggestionBar.clear()

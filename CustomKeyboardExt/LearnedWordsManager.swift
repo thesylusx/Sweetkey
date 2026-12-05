@@ -78,6 +78,12 @@ final class LearnedWordsManager {
         save()
     }
 
+    /// অটো-কারেক্ট: শব্দটি বাংলা শেখা-তালিকায় আছে কিনা
+    func contains(_ word: String) -> Bool {
+        let key = word.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return !key.isEmpty && banglaWords[key] != nil
+    }
+
     func suggestions(for prefix: String, language: BanglaPhoneticEngine.Language) -> [String] {
         let lower = prefix.lowercased()
         let dict = language == .bangla ? banglaWords : englishWords

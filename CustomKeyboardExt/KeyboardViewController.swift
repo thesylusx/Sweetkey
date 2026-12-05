@@ -86,6 +86,9 @@ final class KeyboardViewController: UIInputViewController {
         view.backgroundColor = .clear
         inputView?.backgroundColor = .clear
         learnedWords.load()
+        AvroConverter.isLearnedWord = { [weak self] word in
+            self?.learnedWords.contains(word) ?? false
+        }
         setupUI()
         applyTheme()
     }
