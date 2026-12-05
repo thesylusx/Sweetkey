@@ -27,8 +27,11 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
     private let contentStack = UIStackView()
 
     private let themeLabel = UILabel()
-    private let themeControl = UISegmentedControl(items: ["Dark", "Light", "Neon"])
-    private let themeIDs = ["dark", "light", "neon"]
+    private let themeControl = UISegmentedControl(items: ["Dark", "Light", "Neon", "Cyan", "Midnight"])
+    private let themeIDs = ["dark", "light", "neon", "neoncyan", "midnight"]
+
+    /// কোণা, বর্ডার, গ্লো, গ্লাস স্লাইডার (লাইভ প্রভাব, rebuild লাগে না)
+    private let styleControls = KeyStyleControls(frame: .zero)
 
     private let heightLabel = UILabel()
     private let heightValueLabel = UILabel()
@@ -97,6 +100,7 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
         themeControl.addTarget(self, action: #selector(themeChanged), for: .valueChanged)
         contentStack.addArrangedSubview(themeLabel)
         contentStack.addArrangedSubview(themeControl)
+        contentStack.addArrangedSubview(styleControls)
 
         // টগল
         addToggle("হ্যাপটিক (কী চাপলে কম্পন)", relayout: false,
@@ -275,10 +279,15 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
             row.toggle.onTintColor = theme.accentColor
         }
 
+        // নির্বাচিত সেগমেন্টের লেখা: accent উজ্জ্বল (যেমন cyan) হলে কালো, নইলে সাদা — যেন সবসময় পড়া যায়
+        let segmentFont = UIFont.systemFont(ofSize: 13, weight: .medium)
+        let selectedText: UIColor = theme.accentColor.luminance > 0.6 ? .black : .white
         themeControl.backgroundColor = theme.keyBackground
         themeControl.selectedSegmentTintColor = theme.accentColor
-        themeControl.setTitleTextAttributes([.foregroundColor: theme.keyText], for: .normal)
-        themeControl.setTitleTextAttributes([.foregroundColor: UIColor.white], for: .selected)
+        themeControl.setTitleTextAttributes([.foregroundColor: theme.keyText, .font: segmentFont], for: .normal)
+        themeControl.setTitleTextAttributes([.foregroundColor: selectedText, .font: segmentFont], for: .selected)
+
+        styleControls.applyTheme(theme)
 
         for label in [heightLabel, fontLabel] {
             label.textColor = theme.toolbarText
@@ -313,6 +322,8 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
             // অন্য থিম (AMOLED, Pink ইত্যাদি) থাকলে কোনো সেগমেন্ট নির্বাচিত দেখাবে না
             themeControl.selectedSegmentIndex = UISegmentedControl.noSegment
         }
+
+        styleControls.reload()
 
         for row in toggleRows {
             row.toggle.isOn = row.read()

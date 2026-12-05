@@ -1,5 +1,19 @@
 import UIKit
 
+/// কী-এর চেহারার থিম-ভিত্তিক ডিফল্ট। ইউজার ⚙️ প্যানেল থেকে প্রতিটি মান আলাদাভাবে বদলাতে পারে (`KeyStyleSettings.swift`)।
+struct KeyStyle {
+    /// বর্ডারের পুরুত্ব (pt); ০ = বর্ডার নেই
+    var borderWidth: CGFloat
+    /// nil হলে হালকা সাদা রেখা (আগের ডিফল্ট চেহারা)
+    var borderColor: UIColor?
+    /// ০...১: accent রঙের আলোর আভা (০ = শুধু সাধারণ ছায়া)
+    var glow: CGFloat
+    /// ০.৩...১: কী-এর রং কতটা অস্বচ্ছ (কম হলে কাচের মতো, পেছনের ব্লার দেখা যায়)
+    var opacity: CGFloat
+
+    static let standard = KeyStyle(borderWidth: 0.5, borderColor: nil, glow: 0, opacity: 1)
+}
+
 struct KeyboardTheme {
     let id: String
     let displayName: String
@@ -11,11 +25,12 @@ struct KeyboardTheme {
     let toolbarBackground: UIColor
     let toolbarText: UIColor
     let accentColor: UIColor
+    var style: KeyStyle = .standard
 
     // MARK: - সব প্রিসেট থিমের তালিকা (Custom থিম আলাদা, নিচে দেখুন)
 
     static let all: [KeyboardTheme] = [
-        defaultDark, light, neon, amoled, pinkBlossom, materialBlue, forestGreen, sunset
+        defaultDark, light, neon, neonCyan, midnightBlue, amoled, pinkBlossom, materialBlue, forestGreen, sunset
     ]
 
     /// id "custom" হলে ইউজারের বাছাই করা রং (UserDefaults থেকে) দিয়ে থিম বানায়
@@ -92,6 +107,46 @@ struct KeyboardTheme {
         toolbarBackground: UIColor(red: 0.10, green: 0.10, blue: 0.20, alpha: 1),
         toolbarText: UIColor(red: 0.00, green: 0.90, blue: 1.00, alpha: 1),
         accentColor: UIColor(red: 1.00, green: 0.30, blue: 1.00, alpha: 1)
+    )
+
+    /// গাঢ় teal আকাশে কী-গুলো প্রায় স্বচ্ছ, উজ্জ্বল cyan outline ও আলোর আভা (প্রিমিয়াম নিয়ন লুক)
+    static let neonCyan = KeyboardTheme(
+        id: "neoncyan",
+        displayName: "Neon Cyan",
+        background: UIColor(red: 0.02, green: 0.13, blue: 0.17, alpha: 1),
+        keyBackground: UIColor(red: 0.03, green: 0.18, blue: 0.23, alpha: 1),
+        keyText: UIColor(red: 0.30, green: 0.97, blue: 0.95, alpha: 1),
+        specialKeyBackground: UIColor(red: 0.04, green: 0.24, blue: 0.30, alpha: 1),
+        specialKeyText: UIColor(red: 0.55, green: 1.00, blue: 1.00, alpha: 1),
+        toolbarBackground: UIColor(red: 0.02, green: 0.10, blue: 0.14, alpha: 1),
+        toolbarText: UIColor(red: 0.30, green: 0.85, blue: 0.85, alpha: 1),
+        accentColor: UIColor(red: 0.10, green: 0.95, blue: 0.95, alpha: 1),
+        style: KeyStyle(
+            borderWidth: 1.5,
+            borderColor: UIColor(red: 0.10, green: 0.95, blue: 0.95, alpha: 0.9),
+            glow: 0.8,
+            opacity: 0.55
+        )
+    )
+
+    /// গভীর নেভি-নীল, গাঢ় কাচের মতো কী, নরম নীল আভা ও সাদা অক্ষর
+    static let midnightBlue = KeyboardTheme(
+        id: "midnight",
+        displayName: "Midnight Blue",
+        background: UIColor(red: 0.03, green: 0.11, blue: 0.27, alpha: 1),
+        keyBackground: UIColor(red: 0.02, green: 0.07, blue: 0.20, alpha: 1),
+        keyText: .white,
+        specialKeyBackground: UIColor(red: 0.05, green: 0.16, blue: 0.40, alpha: 1),
+        specialKeyText: .white,
+        toolbarBackground: UIColor(red: 0.02, green: 0.08, blue: 0.22, alpha: 1),
+        toolbarText: UIColor(red: 0.65, green: 0.80, blue: 1.00, alpha: 1),
+        accentColor: UIColor(red: 0.25, green: 0.60, blue: 1.00, alpha: 1),
+        style: KeyStyle(
+            borderWidth: 1.0,
+            borderColor: UIColor(red: 0.25, green: 0.60, blue: 1.00, alpha: 0.8),
+            glow: 0.45,
+            opacity: 0.7
+        )
     )
 
     static let amoled = KeyboardTheme(

@@ -1,8 +1,10 @@
 import UIKit
 
 /// একটি কী। পুরো slot-টাই টচ এরিয়া (কী-এর মাঝে কোনো ফাঁকা জায়গা নেই), শুধু দৃশ্যমান rounded "face" টা inset করা।
-/// প্রিমিয়াম লুক (৪ ডিসেম্বর ২০২৬): গোল squircle কোণ (ডিফল্ট ১২pt), হালকা উপর-নিচ গ্র্যাডিয়েন্ট, ০.৫pt হালকা বর্ডার,
-/// নরম ছায়া, চাপলে সামান্য ছোট হওয়ার অ্যানিমেশন।
+/// প্রিমিয়াম লুক (৪ ডিসেম্বর ২০২৬): গোল squircle কোণ, হালকা উপর-নিচ গ্র্যাডিয়েন্ট, বর্ডার, নরম ছায়া,
+/// চাপলে সামান্য ছোট হওয়ার অ্যানিমেশন।
+/// কোণা/বর্ডার/গ্লো/গ্লাস-স্বচ্ছতা আসে `KeyboardTheme.resolvedKeyStyle()` থেকে (থিমের ডিফল্ট + ইউজারের ⚙️ সেটিং);
+/// সেটিং বদলালে `keyStyleDidChangeNotification`-এ কী নিজেই রিফ্রেশ হয়।
 final class KeyButton: UIControl {
 
     enum Kind {
@@ -42,6 +44,7 @@ final class KeyButton: UIControl {
     private let iconView = UIImageView()
     private let gradientLayer = CAGradientLayer()
     private var theme: KeyboardTheme = ThemeManager.shared.currentTheme
+    private var style: ResolvedKeyStyle = ThemeManager.shared.currentTheme.resolvedKeyStyle()
 
     init(id: String, kind: Kind) {
         self.keyID = id
@@ -61,23 +64,9 @@ final class KeyButton: UIControl {
         accessibilityTraits = .keyboardKey
 
         face.isUserInteractionEnabled = false
-
-        // কোণ: সেভ করা মান থাকলে সেটা (০–২০), নইলে ডিফল্ট ১২; squircle (continuous) কার্ভ
-        let stored = KeyboardSettings.defaults.object(forKey: KeyboardSettings.Key.keyCornerRadius.rawValue) as? Double
-        let radius = stored.map { CGFloat(min(20, max(0, $0))) } ?? KeyButton.defaultCornerRadius
-        face.layer.cornerRadius = radius
-        face.layer.cornerCurve = .continuous
-
-        // নরম ছায়া ও হালকা বর্ডার
-        face.layer.shadowColor = UIColor.black.cgColor
-        face.layer.shadowOpacity = 0.30
-        face.layer.shadowRadius = 1.5
-        face.layer.shadowOffset = CGSize(width: 0, height: 1.5)
-        face.layer.borderWidth = 0.5
-        face.layer.borderColor = UIColor.white.withAlphaComponent(0.10).cgColor
+        face.layer.cornerCurve = .continuous   // squircle কার্ভ; কোণার মাপ `applyStyle()` বসায়
 
         // উপর-নিচ হালকা গ্র্যাডিয়েন্ট (কী-র রংয়ের একটু হালকা → একটু গাঢ়)
-        gradientLayer.cornerRadius = radius
         gradientLayer.cornerCurve = .continuous
         gradientLayer.startPoint = CGPoint(x: 0.5, y: 0)
         gradientLayer.endPoint = CGPoint(x: 0.5, y: 1)
@@ -101,7 +90,14 @@ final class KeyButton: UIControl {
         hintLabel.isHidden = true
         face.addSubview(hintLabel)
 
-        updateAppearance()
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(styleDidChange),
+            name: KeyboardSettings.keyStyleDidChangeNotification,
+            object: nil
+        )
+
+        applyStyle()
     }
 
     override func layoutSubviews() {
@@ -153,7 +149,7 @@ final class KeyButton: UIControl {
 
     func applyTheme(_ newTheme: KeyboardTheme) {
         theme = newTheme
-        updateAppearance()
+        applyStyle()
     }
 
     /// Settings-এর "Font Size" স্লাইডার (KeyboardSettings.fontScale) অনুযায়ী মাপ বদলায়।
@@ -200,6 +196,39 @@ final class KeyButton: UIControl {
         }
     }
 
+    @objc private func styleDidChange() {
+        applyStyle()
+        setNeedsLayout()
+    }
+
+    /// কোণা, বর্ডার, ছায়া/গ্লো বসায় (থিম + ইউজারের সেটিং থেকে), তারপর রং হালনাগাদ করে
+    private func applyStyle() {
+        style = theme.resolvedKeyStyle()
+        let radius = style.cornerRadius
+
+        face.layer.cornerRadius = radius
+        gradientLayer.cornerRadius = radius
+        face.layer.borderWidth = style.borderWidth
+        face.layer.borderColor = style.borderColor.cgColor
+
+        if style.glow > 0 {
+            // নিয়ন গ্লো: accent রঙের আভা, কোনো অফসেট নেই
+            face.layer.shadowColor = theme.accentColor.cgColor
+            face.layer.shadowOffset = .zero
+            face.layer.shadowRadius = 3 + style.glow * 9
+            face.layer.shadowOpacity = Float(min(1, style.glow * 0.9))
+        } else {
+            // সাধারণ নরম ছায়া; কাচের মতো স্বচ্ছ কী-তে কালো ছায়া ভেতর দিয়ে দেখা যায়, তাই স্বচ্ছতা কমলে ছায়াও দ্রুত কমে
+            face.layer.shadowColor = UIColor.black.cgColor
+            face.layer.shadowOffset = CGSize(width: 0, height: 1.5)
+            face.layer.shadowRadius = 1.5
+            face.layer.shadowOpacity = Float(0.30 * pow(style.opacity, 3))
+        }
+        face.layer.shadowPath = UIBezierPath(roundedRect: face.bounds, cornerRadius: radius).cgPath
+
+        updateAppearance()
+    }
+
     private func updateAppearance() {
         var background: UIColor
         var foreground: UIColor
@@ -232,8 +261,13 @@ final class KeyButton: UIControl {
             }
         }
 
-        face.backgroundColor = background
-        gradientLayer.colors = [shade(background, by: 0.05).cgColor, shade(background, by: -0.04).cgColor]
+        // গ্লাস: স্বচ্ছতা কমালে কী-এর রং হালকা হয়, পেছনের ব্লার দেখা যায়। চালু থাকা Shift/Caps যেন স্পষ্ট থাকে, তাই সেখানে সীমা আছে
+        let alpha = isOn ? max(style.opacity, 0.85) : style.opacity
+        face.backgroundColor = background.withAlphaComponent(alpha)
+        gradientLayer.colors = [
+            shade(background, by: 0.05).withAlphaComponent(alpha).cgColor,
+            shade(background, by: -0.04).withAlphaComponent(alpha).cgColor
+        ]
         titleLabel.textColor = foreground
         iconView.tintColor = foreground
         hintLabel.textColor = foreground.withAlphaComponent(0.55)
