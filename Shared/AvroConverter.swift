@@ -331,6 +331,12 @@ final class AvroConverter {
         return Array(result.prefix(limit))
     }
 
+    /// পরের-শব্দ অনুমান (`bn_bigrams.txt`)। ফাইল stream করে পড়া হয় (পুরোটা RAM-এ নয়), ছোট cache আছে;
+    /// ফাইল না থাকলে খালি array। ফাইল-স্ক্যান হয় বলে main thread-এর বাইরে ডাকা ভালো।
+    func getNextWordPredictions(for previousWord: String, limit: Int = 3) -> [String] {
+        return BigramPredictor.predictions(for: previousWord, limit: limit)
+    }
+
     func addCustomWord(_ latin: String, bangla: String) {
         engine.addCustomWord(latin, bangla: bangla)
     }
