@@ -1,107 +1,97 @@
-# Sweetkey — PROJECT_NOTES (পরের চ্যাটের জন্য একমাত্র সত্যের উৎস)
+# Sweetkey — PROJECT_NOTES (একমাত্র সত্যের উৎস)
 
-শেষ আপডেট: ৪ ডিসেম্বর ২০২৬ — পরের সেশন শুরুর আগে এই ফাইল পড়ে নিন। কোড লিখতে হলে আগে repo-র বর্তমান ফাইল পড়ুন, স্মৃতির ওপর ভরসা নয়।
+শেষ আপডেট: ৫ ডিসেম্বর ২০২৬। কোড বদলানোর আগে repo-র বর্তমান ফাইল পড়ুন, স্মৃতির ওপর ভরসা নয়।
+পুরোনো ইতিহাস: `docs/NOTES_ARCHIVE.md`
 
-## কাজের নিয়ম (ইউজারের নির্দেশ)
+## ১. প্রজেক্ট ও কাজের নিয়ম
 
-- উত্তর সবসময় **বাংলায়** (প্রযুক্তিগত শব্দ ইংরেজি)। চ্যাটে কোড ছাপাবেন না; সরাসরি GitHub-এ `main` ব্রাঞ্চে commit করুন, অনুমোদন চাইবেন না।
-- **টোকেন বাঁচাতে একবারে একটি ছোট টাস্ক।** ইউজার যে ফাইলগুলো পড়তে বলেন শুধু সেগুলোই পড়ুন (জরুরি না হলে বাড়তি ফাইল নয়, পড়লে জানান)। কিন্তু যে ফাইল compile-এর জন্য দরকার (যেমন `KeyboardSettings`-এর প্রপার্টির নাম) সেটা না পড়ে অনুমান করা যাবে না।
-- ছোট ছোট batch-এ কাজ করুন, শেষে শুধু বাংলায় সারসংক্ষেপ দিন।
-- Sandbox-এ Swift compiler নেই → কোড compile করে দেখা যায় না। আসল পরীক্ষা GitHub Actions build (লাল হলে ইউজার error log দেবেন)। বড় ফাইল push-এর পর raw URL থেকে নামিয়ে বন্ধনী মিল দেখুন।
-- GitHub push মাঝে "authentication/permission" ত্রুটিতে আটকায়। দুটি কারণ নিশ্চিত (২ ডিসেম্বর ২০২৬): (ক) **`.github/workflows/*` ফাইলে লেখা যায় না** — connector-এ workflow পারমিশন নেই; সেই ফাইল push-এর সাথে বাকি সবও ব্যর্থ হয়, তাই workflow বদলাতে হলে ইউজারকে নিজে করতে বলুন (বা বিকল্প পথ খুঁজুন, যেমন project.yml-এর `preGenCommand`); (খ) অন্য ক্ষেত্রে সাময়িক — আবার চেষ্টা করুন, বড় push ভাঙা ছোট ছোট করে দিন। প্রতিবার push-এর পর `main`-এ build চলে (শুধু নোটস বদলালে commit message-এ `[skip ci]` দিন)।
-- **টুলের সীমা (৪ ডিসেম্বর ২০২৬):** `get_file_contents` বড় ফাইলের আউটপুট ~৩৬KB-তে কেটে দেয়, আর `push_files`/`create_or_update_file` পুরো ফাইল বদলায় (আংশিক এডিট নেই)। তাই বড় ফাইল পুরো না পড়ে বদলাবেন না। **ফাইল ১৫KB-এর নিচে রাখুন** — `KeyboardViewController.swift` সেই কারণেই ৪ ডিসেম্বর ২০২৬-এ চার ফাইলে ভাগ করা হয়েছে (২২ নং); `BanglaPhoneticEngine.swift` (২৭KB) এখনো বড়, আর `PROJECT_NOTES.md` নিজেই ~৩৫KB (পুরোটা পড়া যায় না হলে `get_file_contents` কাটা পড়ে; পুরোনো এন্ট্রি আলাদা ফাইলে সরানো ভালো)। এছাড়া connector প্রতিটি লেখার আগে `confirm_action` চায়, এবং সেই অনুমতি শুধু হুবহু একই আর্গুমেন্টের জন্য — confirm-এ যে ফাইলের তালিকা দেওয়া হয়, push-এ ঠিক সেটাই যায় (বাড়তি ফাইল গেলে আলাদা confirm লাগে)।
+- ইউজার ডেভেলপার নন। Claude Senior iOS Developer হিসেবে architecture ও Swift implementation নিজে ঠিক করে (সবচেয়ে নিরাপদ, পরিষ্কার, idiomatic)।
+- উত্তর বাংলায় (প্রযুক্তিগত শব্দ ইংরেজি), সংক্ষিপ্ত।
+- **ফাইল পড়া:** ইউজার নাম দিলে শুধু সেগুলো। নাম না দিলে পুরো repo scan নয়, শুধু দরকারি ন্যূনতম ফাইল। বদলানো না হলে কোনো ফাইল দ্বিতীয়বার পড়া নয়।
+- **চ্যাটে পুরো ফাইল বা লম্বা কোড নয়, শুধু diff।** ইউজারের স্পষ্ট "হ্যাঁ" ছাড়া commit নয়। (আগের "সরাসরি main-এ commit" নিয়ম বাতিল।)
+- **`PROJECT_STATUS.md`** শুধু একটি Step পুরোপুরি শেষ ও verified হলে update হয়: current step, শেষ হওয়া কাজ, বদলানো ফাইল, পরের micro-step। নতুন চ্যাটে আগে শুধু ওই ফাইল পড়ে সেখান থেকে চালিয়ে যেতে হয়।
+- কাজ ছোট atomic sub-step-এ; edit-এর আগে logic যাচাই।
+- Sandbox-এ Swift compiler নেই। আসল পরীক্ষা GitHub Actions build (লাল হলে ইউজার error log দেবেন)।
+- **টুলের সীমা:** `get_file_contents` বড় ফাইল ~৩৬ KB-তে কাটে; `push_files` পুরো ফাইল বদলায় (আংশিক এডিট নেই), তাই ফাইল ১৫ KB-এর নিচে রাখুন। `.github/workflows/*` লেখা যায় না (ইউজারকে নিজে করতে হয়)। শুধু নোটস বদলালে commit message-এ `[skip ci]`।
 
-## স্থাপত্য
+## ২. বর্তমান Architecture
 
-| ফোল্ডার | target | কাজ |
-|---|---|---|
-| `App/` | Host App (SwiftUI) | Settings UI, Sticker Maker, Voice Input |
-| `CustomKeyboardExt/` | Keyboard Extension (UIKit) | কিবোর্ড, Avro ইঞ্জিন (`BanglaPhoneticEngine.swift` এখানেই — `Shared/`-এ নেই), প্যানেল |
-| `Shared/` | দুটোরই | থিম, সেটিংস, AI, Avro কনভার্টার, অভিধান |
-| `Scripts/` | build-সহায়ক | `prepare_icon.sh` (xcodegen `preGenCommand` দিয়ে চলে) |
+| ফোল্ডার | কাজ |
+|---|---|
+| `App/` | Host App (SwiftUI): Settings UI, Voice Input, Sticker Maker |
+| `CustomKeyboardExt/` | Keyboard Extension (UIKit): কিবোর্ড, `BanglaPhoneticEngine.swift`, প্যানেল |
+| `Shared/` | থিম, `KeyboardSettings`, AI, `AvroConverter`, `DictionaryLoader`, `BanglaFuzzyMatcher`, `BanglishDictionary` |
 
-- **কিবোর্ড ভিউ কন্ট্রোলার (৪ ডিসেম্বর ২০২৬ থেকে চার ফাইল):** `KeyboardViewController.swift` (স্টেট, ভিউ, lifecycle, `setupUI`, `applyTheme`, `reloadSettings`, `syncContext`, উচ্চতা), `KeyboardLayoutExt.swift` (কী-র সারি, কী বানানো, callout, কী-টাচ, শিফট UI), `KeyboardTypingExt.swift` (টাইপিং, ডিলিট, ট্র্যাকপ্যাড, বাফার, অটো-শিফট), `KeyboardPanelExt.swift` (সাজেশন, প্যানেল, টোস্ট, ভয়েস, সব delegate)। সদস্যগুলো `private` নয় (internal) — নতুন কোড যোগ করলে `private` দেবেন না, নইলে অন্য ফাইল থেকে ধরা যাবে না। stored property শুধু মূল ফাইলে (extension-এ stored property হয় না); `static let` extension-এ চলে।
-- XcodeGen (`project.yml`) দিয়ে project বানায়; নতুন ফাইল ফোল্ডারে রাখলেই অটো যোগ হয়।
-- Build: `.github/workflows/build_ipa.yml` → **unsigned IPA** (CODE_SIGNING_ALLOWED=NO)। ইউজার নিজে LCsign/Ryuksign/ESign দিয়ে শেয়ার্ড সার্টিফিকেটে সাইন করেন।
-- deployment target iOS 16.0, Swift 5.9, শুধু iPhone। Extension-এ `APPLICATION_EXTENSION_API_ONLY=YES` (কোডে `UIApplication.shared` ব্যবহার নিষিদ্ধ; Host App-এ ব্যবহার বৈধ)।
+XcodeGen (`project.yml`) দিয়ে project তৈরি; unsigned IPA, ইউজার নিজে sign করেন। iOS 16.0+, Swift 5.9।
 
-## ইউজারের গুরুত্বপূর্ণ পরিস্থিতি (সবার আগে পড়ুন)
+**KeyboardViewController চার ফাইলে ভাগ** (সদস্য `private` নয়; stored property শুধু মূল ফাইলে; প্রতি ফাইল <১৫KB):
+- `KeyboardViewController.swift`: services (`converter`, `learnedWords`, `aiService`, `clipboard`), state (`context`, `isBanglaMode`, `currentBuffer`), lifecycle, `setupUI`, `reloadSettings`, `syncContext`
+- `KeyboardLayoutExt.swift`: কী-র সারি, callout, শিফট UI
+- `KeyboardTypingExt.swift`: টাইপিং, ডিলিট, ট্র্যাকপ্যাড, `commitBuffer()`, অটো-শিফট
+- `KeyboardPanelExt.swift`: সাজেশন, প্যানেল, টোস্ট, সব delegate
 
-- **ইউজারের নিজস্ব Apple Developer অ্যাকাউন্ট নেই।** শেয়ার্ড (অন্যের) সার্টিফিকেট/প্রোফাইল ব্যবহার করেন। তাই **App Group কাজ করে না।**
-- **চূড়ান্ত যাচাই (২ ডিসেম্বর ২০২৬):** ইউজার IPA Auditor দিয়ে Provisioning Profile দেখেছেন — প্রোফাইলে শুধু রিসেলারের App Group (`group.2d335...`) আছে, `group.com.sweet.customkeyboard` **নেই**। এই সার্টিফিকেটে App Group কখনো কাজ করবে না। **App Group ঠিক করার চেষ্টা করবেন না; Clipboard fallback-ই একমাত্র পথ।**
-- ফলে Host App ও Keyboard আলাদা স্টোরেজ দেখে — অ্যাপের সেটিংস কিবোর্ডে পৌঁছায় না। তাই **সব সেটিংস কিবোর্ডের ভেতরেই (⚙️ `SettingsPanel`) থাকতে হবে**; Host App UI শুধু প্রিভিউ/ডকুমেন্টেশন/Voice Input-এর জন্য (অ্যাপের ভেতরে সেটা স্পষ্ট বলা আছে)।
-- **`Shared/KeyboardSettings.swift` — কঠোরভাবে `UserDefaults.standard` (২ ডিসেম্বর ২০২৬, ঠিক করা হয়েছে):** App Group / suite / provisioning profile (`embedded.mobileprovision`) খোঁজার সব লজিক (`resolveStorage`, `embeddedProfileInfo`) **মুছে ফেলা হয়েছে**; রিসেলারের `group.2d335...` কোথাও পরীক্ষা বা ব্যবহার হয় না। `KeyboardSettings.defaults` এখন সরাসরি `UserDefaults.standard`। সব ম্যানেজার (`ClipboardManager`, `LearnedWordsManager`) `KeyboardSettings.defaults` দিয়ে যায়; কিবোর্ডের ভেতরে `KeyboardSettings.xxx = ...` দিলেই লোকাল স্টোরেজে সেভ হয়। **compile-সামঞ্জস্যের জন্য পুরোনো সদস্যগুলো রাখা আছে, কিন্তু সব নিষ্ক্রিয়:** `storage` (groupID সবসময় `nil`, তালিকা খালি), `appGroupAvailable` (সবসময় `false`), `sharedContainerURL` (সবসময় `nil`), `diagnosticSummary` (শুধু "UserDefaults.standard" বলে), `suiteName`/`defaultGroupID` (শুধু নাম-স্ট্রিং, কোনো suite খোলে না)। কারণ: অন্য ফাইল (`StickerMakerView`, `SharedVoiceStore` ইত্যাদি) পড়া হয়নি, তাই সেগুলো এই সদস্য ডাকে কি না জানা নেই। কেউ `UserDefaults(suiteName: KeyboardSettings.suiteName)` ডাকলে সেটা অ্যাপ-লোকাল suite হবে (শেয়ার্ড নয়) — build-এর পর `grep` করে এসব কল সরিয়ে `KeyboardSettings.defaults` দিন। আগের গ্রুপ/স্ট্যান্ডার্ড মিশ্র স্টোরেজে সেভ করা পুরোনো মান থাকলে তা `UserDefaults.standard`-এ নেই — সেটিংস একবার ডিফল্টে ফিরতে পারে (শেখা শব্দ/ক্লিপবোর্ড ইতিহাসও রিসেট হতে পারে)।
-- গুরুত্বপূর্ণ সিদ্ধান্ত: কিবোর্ডের ও অ্যাপের মধ্যে ডেটা ডায়রেক্ট শেয়ার হবে না; যা দরকার সেটা কিবোর্ডের ভেতরে বা Pasteboard-এর মাধ্যমে যাবে (Full Access লাগবে)।
+**টাইপিং প্রবাহ (বাংলা মোড):**
+1. অক্ষর → `currentBuffer` জমা হয়
+2. স্পেস বা সাজেশন কমিট → `commitBuffer()`
+3. `BanglaPhoneticEngine.foldCase(raw)` → `folded`
+4. `converter.convertWord(folded, isStandardContext: context == .standard)`
+5. ভেতরে: অভিধান-অগ্রাধিকার → Avro ইঞ্জিন → `BanglaConjunctRules` → অটো-কারেক্ট (`DictionaryLoader.getBestAutoCorrection`)
+6. ফল insert → `learnedWords.record(word:language:)`
 
-## সম্পন্ন (repo-তে push হয়ে গেছে)
+**অভিধান ও শেখা শব্দ:**
+- `DictionaryLoader` (`Shared/`): flat `UInt16` buffer, লাইন-বাই-লাইন লোড, `bn_freq.txt` থেকে frequency। ব্যাকগ্রাউন্ডে লোড হয়, ফাইল না থাকলে ক্র্যাশ নয়।
+- `LearnedWordsManager`: `KeyboardViewController`-এর `learnedWords` instance (`.shared` নেই)। শব্দ lowercase key, প্রতি ভাষায় সর্বোচ্চ ৫০০, সেভ `KeyboardSettings.defaults` (= `UserDefaults.standard`)। `didResetNotification` শুনে নিজেকে reload করে। নতুন `contains(_:)` শুধু বাংলা তালিকায় দেখে। `forget(...)` আছে, কিবোর্ড এখন ডাকে না।
+- `AvroConverter` static hooks: `autoCorrectEnabled` (`reloadSettings()`-এ সেট), `isLearnedWord` (`viewDidLoad`-এ সেট, `[weak self]`)।
 
-1. `Shared/AvroConverter.swift` — `BanglaConjunctRules` + `AvroConverter`: Banglish অভিধান → Avro ইঞ্জিন → অবৈধ যুক্তাক্ষর ঠিক। `ajke` → `আজকে`।
-2. `Shared/BanglishDictionary.swift` — ২৫০টির মতো ইংরেজি শব্দ (default → ডিফল্ট, mobile → মোবাইল…)।
-3. `App/VoiceInputManager.swift` — `bn-BD` লোক্যাল (না পেলে en-US ফল-ব্যাক + নোট), আউটপুট `AvroConverter.convertText` দিয়ে বাংলায়।
-4. `project.yml` — App target-এ `CustomKeyboardExt/BanglaPhoneticEngine.swift` যোগ (ভয়েসে ব্যবহারের জন্য), `ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon`, `UILaunchScreen: {}`, কিবোর্ডে `IsASCIICapable: true`।
-5. `Shared/KeyboardSettings.swift` — সেটিংসের একমাত্র উৎস (key/default/snapshot/`settingsSignature`/`themeSignature`, কাস্টম থিম hex রং, পিন করা টেক্সট, API key, রিসেট); স্টোরেজ কঠোরভাবে `UserDefaults.standard` (উপরে দেখুন)।
-6. `Shared/KeyboardTheme.swift` — ৮টি প্রিসেট থিম (ids: `dark`, `light`, `neon`, `amoled`, `pink`, `blue`, `forest`, `sunset`) + `KeyboardTheme.custom()`।
-7. `Shared/ThemeManager.swift` (`currentThemeID`/`hapticsEnabled`/`soundEnabled` — গেটার ও সেটার, সবই `KeyboardSettings` দিয়ে), `Shared/SharedVoiceStore.swift`, `Shared/AIService.swift` (Gemini), `Shared/LearnedWordsStore.swift`।
-8. কিবোর্ড UI অংশ: `KeyButton`, `KeyCalloutView`, `KeyboardToolbar`, `SuggestionBar`, `ClipboardHistoryBar`, `HapticManager` (প্রতি কলে `hapticsEnabled` চেক করে), `GIFPanel` (GIPHY), `StickerPanel`।
-9. `KeyboardViewController` (৪ ডিসেম্বর ২০২৬ থেকে চার ফাইলে — উপরে স্থাপত্য ও ২২ নং দেখুন): QWERTY রো, শিফট/ক্যাপস, নাম্বার রো, কী লং-প্রেস হিন্ট, কুইক ব্যাকস্পেস, স্পেস ট্র্যাকপ্যাড, প্যানেল সুইচিং, অটো-ক্যাপিটালাইজ, ক্লিপবোর্ড বার (পিন সহ)।
-10. অ্যাপ: `ContentView`, `ThemePickerView`, `DictionaryManagerView`, `StickerMakerView`, `VoiceInputView`/`VoiceInputManager` (সেটিংস কিবোর্ডে পৌঁছায় না)।
-11. আগের বাগ ফিক্স: `.amoled` থিম, `SharedVoiceStore`-এ AIService কপি, `SuggestionBar` রং, ক্লিপবোর্ড ছাঁটা টেক্সট, Sticker/GIF FlowLayout।
-12. **Task A — DONE (commit `6927c03`):** `KeyboardViewController` `AvroConverter` ব্যবহার করে (`converter.convertWord`, `converter.dictionarySuggestions`)। নতুন `CustomKeyboardExt/SettingsPanel.swift` (⚙️ কিবোর্ডের ভেতরে প্যানেল): থিম Dark/Light/Neon (`UISegmentedControl`) + হ্যাপটিক টগল (`UISwitch`), সেভ `ThemeManager` → `KeyboardSettings` → `UserDefaults.standard`।
-13. **Task A-3 — Haptics যাচাই:** `HapticManager` সবকটি মেথডে `ThemeManager.shared.hapticsEnabled` চেক করে, কোডে ত্রুটি পাওয়া যায়নি। ক্লিক **সাউন্ড** আলাদা (`soundEnabled`, ডিফল্ট ON); প্যানেলে সাউন্ড টগল এখনো নেই।
-14. **Engine বাগ ফিক্স ১ — Case Insensitivity (১ ডিসেম্বর ২০২৬, commit `4cd846c` ইঞ্জিন + `7a730db` কিবোর্ড; ৩ ডিসেম্বর ২০২৬-এ সংশোধিত — ২০ নং দেখুন; `Tumi` অংশ ৪ ডিসেম্বর ২০২৬-এ আবার বদলেছে — ২১ নং দেখুন):** `BanglaPhoneticEngine.swift`-এ `static func foldCase(_:)` ও `static let strictCaseFold = false`। **বর্তমান নিয়ম (ডিফল্ট):** (ক) শব্দের **প্রথম অক্ষর বড় হাতের** (Shift একবার) → ছোট ধরা হয়, **কিন্তু প্রথম অক্ষর `T`, `D`, `N` বা `R` হলে নয়** (এগুলো Avro-র মতো ট/ড/ণ/ড় থাকে — আগে এগুলোও ছোট হতো, সেটাই `Taka` → তাকা বাগের কারণ); (খ) **পুরো শব্দ বড় হাতের** (Caps, একাধিক অক্ষর) → পুরোটা ছোট (এই নিয়ম অপরিবর্তিত)। ফলে `Ami`/`AMI`/`ami` একই (`আমি`), `tumi` = তুমি, `TUMI` (Caps) = তুমি (এবং ৪ ডিসেম্বর ২০২৬ থেকে `Tumi`-ও তুমি, কারণ অভিধান-অগ্রাধিকার)। **শব্দের মাঝখানের বড় হাতের অক্ষর** (যেমন `paTa` → পাটা, `bhaR` → ভাড়) Avro নিয়মেই থাকে, যাতে ট ঠ ড ঢ ণ ষ ড় ঢ় ঙ ঞ ৎ ঊ ঈ ঔ ঐ লেখা যায়। `phoneticConvert` ইঞ্জিনের ভেতরে ফোল্ড করে; `KeyboardViewController` `commitBuffer()`/`refreshSuggestions()`-এ কনভার্টারে (Banglish অভিধান সহ) পাঠানোর আগে একই `foldCase` ডাকে (সাজেশন বারে raw অপরিবর্তিত দেখায়)। **কঠিন মোড:** `strictCaseFold = true` করলে সব অক্ষর সবখানে ছোট ধরা হবে — তখন বড় হাতের অক্ষরে ট/ঠ/ড/ঢ/ণ/ষ ইত্যাদি আর লেখা যাবে না (ছোট হাতের বিকল্প বানান যোগ না করা পর্যন্ত)।
-15. **Engine বাগ ফিক্স ২ — Last Word Buffer সম্পূর্ণ সরানো (commit `7a730db`):** `KeyboardViewController.swift` থেকে `LastCommit`, `lastCommit`, `isRestoringWord`, `tryRestoreLastWord`/`continueRestore`/`scheduleRestore`/`finishRestore` ও সব সংশ্লিষ্ট গার্ড/অ্যাসাইনমেন্ট মুছে ফেলা হয়েছে (এটাই লুপ বাগের কারণ ছিল)। ব্যাকস্পেস এখন শুধু সাধারণভাবে মোছে: বাফারে অক্ষর জমা থাকলে আগে বাফার থেকে, নইলে `deleteBackward()` — ইংরেজি রূপ ফেরত আসে না। `LearnedWordsManager.forget(word:language:)` ফাইলে থেকে গেছে, কিন্তু কিবোর্ড এখন আর ডাকে না।
-16. **Batch B-3 (আংশিক) — DONE (২ ডিসেম্বর ২০২৬, commit `c68c197`):** `SettingsPanel` এখন `UIScrollView`-এর ভেতরে (হেডার ⚙️/ABC পিন করা)। নতুন: **Keyboard Height** স্লাইডার (৮০%–১২০%, `KeyboardSettings.heightScale` — এখন get/set), **Font Size** স্লাইডার (৮০%–১৩০%, নতুন `KeyboardSettings.fontScale`, key `kb.fontScale`, `Snapshot.fontScale` শেষে ডিফল্ট মান সহ, `resetToDefaults`/`settingsSignature`-এ যোগ), **GIPHY API Key** `UITextField` + **Paste** বাটন (প্রতি অক্ষরে `KeyboardSettings.giphyAPIKey`-এ সেভ, শেষে টোস্ট)। স্লাইডার আঙুল তুললে ৫% ধাপে স্ন্যাপ → সেভ → `settingsPanelDidChangeLayout()` → `KeyboardViewController.reloadSettings()` (উচ্চতা বদলালে `updateHeight`, ফন্ট বদলালে `rebuildKeys`)। `KeyButton` এখন সব ফন্ট/আইকন `KeyboardSettings.fontScale` দিয়ে স্কেল করে। নতুন delegate: `settingsPanelDidChangeLayout()`, `settingsPanelDidReport(_:)` (টোস্ট)। নোট: প্যানেল খোলা থাকার সময় কিবোর্ডের উচ্চতা সর্বনিম্ন ৩১০pt (`updateHeight`), তাই Height স্লাইডারের আসল ফল ABC-তে ফিরলে দেখা যাবে। এই টাস্কে পড়া অতিরিক্ত ফাইল (compile-এর জন্য দরকার ছিল): `Shared/KeyboardSettings.swift`, `CustomKeyboardExt/KeyButton.swift`।
-17. **Task C — Voice Pasteboard ফল-ব্যাক, Manager পাশ DONE:** `App/VoiceInputManager.swift`-এ `@Published showPasteboardAlert`, `pasteboardAlertMessage = "Text copied. Tap to paste in keyboard."` ও `func deliverCorrectedText(_:)` (ট্রিম করে `UIPasteboard.general.string`-এ কপি + alert flag true)। `startRecording()` alert flag রিসেট করে।
-18. **Task C-শেষ — VoiceInputView ওয়ায়ারিং DONE (২ ডিসেম্বর ২০২৬):** `App/VoiceInputView.swift` — `fixWithAI()`-এর Gemini সফল কলব্যাকে `fixedText = output` এর পরে `voice.deliverCorrectedText(output)` ডাকা হয়; `NavigationStack`-এ `.alert(voice.pasteboardAlertMessage, isPresented: $voice.showPasteboardAlert)` (একটি "OK" বাটন) বাইন্ড করা হয়েছে। "সংরক্ষণ ও কিবোর্ডে পাঠান" বাটন অপরিবর্তিত (`SharedVoiceStore` + Pasteboard দুটোই লেখে)। এই টাস্কে `VoiceInputManager.swift` **পড়া হয়নি** (ইউজারের নির্দেশে) — `showPasteboardAlert` `@Published Bool` এবং `pasteboardAlertMessage` `String` ধরে নেওয়া হয়েছে (notes থেকে); build লাল হলে প্রথমে এই দুটোর টাইপ মেলান।
-19. **ফাইনাল পোলিশ — DONE (২ ডিসেম্বর ২০২৬):** পড়া ফাইল: `App/SweetkeyApp.swift`, `App/ContentView.swift`, `CustomKeyboardExt/EmojiPanel.swift` + (আইকনের জন্য দরকারি) `project.yml`, `.github/workflows/build_ipa.yml`, `App/Assets.xcassets/**`।
-    - **App Icon:** `project.yml`-এ `ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon` আগে থেকেই ছিল (রাখা হয়েছে)। আসল সমস্যা ছিল `AppIcon.appiconset/Contents.json`-এ `filename` না থাকা (ছবি লিংক হচ্ছিল না) → `"filename": "1024x1024.PNG"` যোগ করা হয়েছে। সাথে `App/Assets.xcassets/Contents.json` (রুট ক্যাটালগ ফাইল) বানানো হয়েছে (আগে ছিল না)। `App` ফোল্ডার XcodeGen source হওয়ায় xcassets অটো লিংক হয়।
-    - **আইকনের মাপ/alpha:** মূল PNG ১২৫৪×১২৫৪ (১০২৪ নয়), alpha থাকতে পারে। workflow বদলানো যায় না (উপরে নিয়ম দেখুন), তাই `project.yml`-এ `options.preGenCommand: sh Scripts/prepare_icon.sh` যোগ — স্ক্রিপ্ট `sips` দিয়ে CI চলার সময় (xcodegen-এর আগে) ছবিকে ১০২৪×১০২৪ করে JPEG রাউন্ড-ট্রিপে alpha ফ্ল্যাট করে PNG-তে ফেরত লেখে (শুধু বিল্ড-কপিতে, repo-র ফাইল অপরিবর্তিত)। **অযাচাই:** `preGenCommand` আসলে CI-তে চলেছে কি না ও আইকন IPA-তে দেখা যাচ্ছে কি না — Actions লগে "prepare_icon"/`sips` আউটপুট দেখুন। লাল হলে actool এরর প্রথমে দেখুন।
-    - **Host App UI (`ContentView`) পুনর্লেখ:** হিরো গ্র্যাডিয়েন্ট হেডার (আইকন + চিপ), তথ্য ব্যানার (অ্যাপের সেটিংস কিবোর্ডে পৌঁছায় না), সেটআপ কার্ড (২ ধাপ + Settings খোলার বাটন), লাইভ টেস্ট `TextField`, রঙিন আইকনসহ সেকশন কার্ড (থিম, লেআউট, টাইপিং, ফিডব্যাক, ডিকশনারি, AI/GIF key, টুলস), রিসেট বাটন। পুরোনো **App Group ডায়াগনস্টিক সেকশন বাদ** (ভুল তথ্য দিচ্ছিল; `appGroupAvailable`/`lastHeartbeat` আর ডাকা হয় না)। সব `@AppStorage` key/default আগের মতোই (`KeyboardSettings.Key.*`/`Default.*`); আগের বাইন্ডিং অক্ষুণ্ণ। ছোট প্রাইভেট কম্পোনেন্টসহ (`IconBadge`, `SectionCard`, `ToggleRow`, `SliderRow`, `StepRow`, `KeyFieldRow`, `LinkLabel`) এই ফাইলেই। `SweetkeyApp`-এ শুধু `.tint(...)` যোগ। Custom Color Picker এখনো বাকি।
-    - **ইমোজি প্যানেল:** ২৪টির বদলে নিশ্চিত ১১০-ও বেশি নতুন ইমোজি — মোট ৥ ১১০টির বেশি বেড়েছে (নতুন ক্যাটাগরি: **People, Animals, Food, Activities, Travel**; আগের Gestures → People-এ রূপান্তর; Faces/Hearts/Objects/Symbols-এও যোগ)। সবগুলো Emoji 13 বা তার আগের (iOS 16-এ সব দেখায়, ZWJ সিকোয়েন্স বাদ)। নতুন tuple রূপ `(id, icon, emojis)`; ট্যাবে ইমোজি-আইকন দেখায় (accessibilityLabel = id)। **বাগ ফিক্স:** আগে `categoryStack` scroll-এর frame-এর সাথে পিন করা ছিল (স্ক্রল হতো না) → এখন `contentLayoutGuide`/`frameLayoutGuide` দিয়ে আড়াআড়ি স্ক্রল; ক্যাটাগরি বদলালে তালিকা শুরুর দিকে ফেরে।
-20. **T/t বাগ + গিবরিশ গার্ড + Glass Effect — DONE (৩ ডিসেম্বর ২০২৬, একটি commit):** পড়া ফাইল: `PROJECT_NOTES.md`, `Shared/AvroConverter.swift`, `CustomKeyboardExt/KeyboardToolbar.swift`, `CustomKeyboardExt/SuggestionBar.swift` এবং ইঞ্জিন — **`Shared/BanglaPhoneticEngine.swift` নেই**, ফাইলটা `CustomKeyboardExt/BanglaPhoneticEngine.swift`-এ (ইউজারের নির্দেশিত পথে না থাকায় সেটা পড়তে হয়েছে)। `KeyboardViewController.swift` **পড়া হয়নি**।
-    - **T vs t:** `foldCase`-এ শব্দের প্রথম অক্ষর `T/D/N/R` হলে আর ছোট করা হয় না (`caseSignificantFirst`)। `dictionaryLookup` এখন শুধু পুরো-ছোট-হাতের ইনপুটে অভিধানে দেখে — বড় হাতের কোনো অক্ষর থাকলে (যেমন `Taka`-র T) অভিধান বাদ, Avro rule চলে। ফল: `T`=ট, `t`=ত সবসময়; `KaTa` → কাটা (K ছোট হয়, মাঝের T থাকে), `Taka` → টাকা, `taka` → টাকা (অভিধানে `taka`→টাকা থাকায় আসলে টাকা)। `Tumi` তখন টুমি ছিল (ইচ্ছাকৃত) — **৪ ডিসেম্বর ২০২৬-এ ইউজারের নির্দেশে বদলানো হয়েছে: এখন `Tumi` = তুমি (২১ নং দেখুন); ইঞ্জিনের `dictionaryLookup` নিজে অপরিবর্তিত, ফিক্স `AvroConverter`-এ।** অন্য প্রথম-অক্ষরের (S, I, U, O, K, A…) আচরণ আগের মতোই (ছোট হয়)। Caps-lock (পুরো বড় হাতের) শব্দ আগের মতো পুরোটা ছোট হয়, তাই `TAKA` → তাকা-ই থাকবে (অভিধানে `taka`→টাকা থাকায় আসলে টাকা)।
-    - **গিবরিশ গার্ড:** `BanglaPhoneticEngine.isPlausibleWord(_:)` (static)। `phoneticConvert`-এ ক্রম: ফোল্ড → অভিধান (customWords + built-in) → **গার্ড** → transliterate। গার্ড false দিলে ইঞ্জিন **raw ইংরেজি ইনপুটই ফেরত দেয়** (`AvroConverter.convertWord`-এ বদল লাগেনি; `BanglaConjunctRules.fix` ল্যাটিন টেক্সটে কিছু বদলায় না)। নিয়ম: (১) অভিধান-বহির্ভূত শব্দ ২৪ অক্ষরের বেশি হলে অবৈধ (`maxPlausibleLength`); (২) একটানা ব্যঞ্জন-ইউনিট ৩-এর বেশি হলে অবৈধ (`maxConsonantCluster`; kh gh ch jh th dh ph bh sh ng rh এক ইউনিট; স্বরবর্ণ a e i o u সারি ভাঙে; y w r ব্যঞ্জন ধরা হয়); (৩) একই ব্যঞ্জন ৩+ বার পরপর অবৈধ। `akdbhsbajsbjsjs` → (k d bh s b = ৫ ইউনিট) অবৈধ → ইংরেজিই থাকে। **কেন শুধু "অভিধানে না থাকলেই ইংরেজি" নয়:** অভিধানে ~২০০ শব্দ; তাহলে `KaTa` বা যেকোনো নতুন ফোনেটিক শব্দ আর বাংলা হতো না। **সীমাবদ্ধতা:** স্বরবর্ণ মেশানো গিবরিশ (যেমন `akabakaba`) এই গার্ড ধরবে না; খুব বিরল বৈধ শব্দে ৪+ ব্যঞ্জনের সারি লাগলে `maxConsonantCluster` বাড়ান।
-    - **Glass effect:** `KeyboardToolbar` ও `SuggestionBar` দুটোতেই সবার নিচে `UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterialDark))` (টাচ বন্ধ), ওপরে থিমের `toolbarBackground` ৩৫% alpha tint (`blurView.contentView.backgroundColor`), নিচে ০.৫pt hairline (সাদা ১২%)। `applyTheme` এখন `backgroundColor = .clear` দেয়। `SuggestionBar`-এর চিপ `keyBackground` ৫৫% alpha। পুরো কিবোর্ডের পেছনের view সলিড রঙ হলে ব্লার প্রায় সমতল tint-এর মতো দেখাবে — ব্লারের নিচে কিছু থাকলে তবেই পূর্ণ glass দেখা যায়। (পুরো কিবোর্ডের পেছনের ব্লার ৪ ডিসেম্বর ২০২৬-এ যোগ হয়েছে — ২২ নং দেখুন।)
-    - **অযাচাই:** compile হয়নি। `KeyboardViewController` পড়া হয়নি, তাই যাচাই বাকি: (ক) `commitBuffer()` ইঞ্জিনের ফেরত raw স্ট্রিং যেমন আছে তেমন insert করে কি না (LearnedWords-এ raw→raw শেখাও এড়ানো দরকার); (খ) VC বা `LearnedWordsManager` কোথাও নিজে `lowercased()` করে কি না — ইউজার `Taka` → তাকা পেয়েছিলেন যদিও ইঞ্জিনের অভিধানে `taka`→টাকা ছিল, তাই কারণ VC/learned words-এ বা পুরোনো build-এ থাকতে পারে। build-এর পর `Taka`, `KaTa`, `akdbhsbajsbjsjs` + স্পেস দিয়ে পরীক্ষা করুন; না মিললে VC পড়তে হবে। (গ) অটো-ক্যাপিটালাইজ বাংলা মোডে চালু থাকলে বাক্যের শুরুর `t…/d…/n…/r…` শব্দ Shift পেয়ে ট/ড/ণ/ড় হয়ে যাবে — বাংলা মোডে বাক্যের শুরুতে অটো-শিফট বন্ধ রাখা বা শুধু ইংরেজি মোডে রাখা দরকার (VC পড়ে ঠিক করতে হবে)। **(গ) ৪ ডিসেম্বর ২০২৬-এ সমাধান:** `updateAutoShift()` বাংলা মোডে অটো-শিফট একেবারে বন্ধ (২২ নং)।
-21. **Dictionary-first (Tumi) + স্পেসে অটো-কারেক্ট — DONE (৪ ডিসেম্বর ২০২৬, দুটি commit):**
-    - **পড়া ফাইল:** `PROJECT_NOTES.md`, `Shared/AvroConverter.swift`, `Shared/DictionaryLoader.swift`, `Shared/BanglaFuzzyMatcher.swift`, `Shared/BanglishDictionary.swift`, `CustomKeyboardExt/BanglaPhoneticEngine.swift`, `CustomKeyboardExt/KeyboardViewController.swift` (**আংশিক** — ৪৫KB ফাইলের শুরুর ~৩৬KB; শেষ অংশ টুলের আউটপুট-সীমায় কাটা; পরে ২২ নং-এ ইউজারের পেস্ট থেকে পুরোটা পাওয়া গেছে)।
-    - **commit `9f6c470` — `Shared/DictionaryLoader.swift`:** থ্রেড-সেফ, `preloadInBackground()` দিয়ে ব্যাকগ্রাউন্ড লোড, ফাইল না থাকলে ক্র্যাশ নয় (খালি ফল), নতুন `contains(_:)` ও `nearestWord(to:maxDistance:)` (Levenshtein, দৈর্ঘ্য-ভিত্তিক বাকেট), `words` (Set) আগের মতো। `bangla_words.txt` খোঁজে `Bundle.main` ও `Bundle(for:)`-এ।
-    - **commit `655d988` — `Shared/AvroConverter.swift`:** (ক) **Tumi:** শুধু প্রথম অক্ষর বড় হাতের হলে (`Tumi`) অভিধানের শব্দ জেতে (`priorityWords`: ইঞ্জিনের T/D/N/R-দিয়ে-শুরু শব্দের অনুলিপি + `BanglaCommonWords`), তাই `Tumi` = `tumi` = `TUMI` = `তুমি`। মাঝখানে বড় হাতের অক্ষর (`paTa`) থাকলে আগের মতো Avro নিয়ম। (খ) `auto` → `অটো`, `mobile` → `মোবাইল` (`loanExtras`, ছোট-বড় সব রূপে; `mobile` `BanglishDictionary`-তেও আছে)। (গ) **অটো-কারেক্ট:** `convertWord` — যা কিবোর্ডের স্পেস/সাজেশন কমিট ডাকে — Avro ফলের পর ভুল বানানে `BanglaFuzzyMatcher` (`larini` → `পারিনি`, `bool` → `ভুল`), না মিললে `DictionaryLoader.nearestWord` (দূরত্ব ১) দিয়ে বদলায়। বদলায় **না**: ৪ অক্ষরের কম ইনপুট, মাঝে বড় হাতের অক্ষর, ইঞ্জিনের অভিধানের শব্দ (ধরা হয় U+200B জুড়ে দুই ফলের তুলনায়), `DictionaryLoader`-এ থাকা শব্দ। কিছু না মিললে Avro ফল। `AvroConverter.autoCorrectEnabled = false` দিলে বন্ধ। ভয়েসে (`convertText`) সংশোধন বন্ধ। `dictionarySuggestions`-এ শব্দতালিকার নিকটতম শব্দ যোগ। `AvroConverter.init()` ব্যাকগ্রাউন্ড লোড শুরু করে।
-    - **`BanglaPhoneticEngine.swift` বদলানো হয়নি** (২৭KB; টুলে আংশিক এডিট নেই)। তাই ইঞ্জিনের private `dictionary`-র একটি অনুলিপি `AvroConverter.priorityWords`-এ আছে — ইঞ্জিনের অভিধানে শব্দ যোগ করলে এখানেও যোগ করুন (বা ভবিষ্যতে ইঞ্জিনে `knownWord(for:)` যোগ করে অনুলিপি তুলে দিন)।
-    - **`bangla_words.txt`:** রিপোতে নেই। ইউজার `Shared/`-এ আপলোড করবেন। `Shared` XcodeGen source হওয়ায় `.txt` রিসোর্স হিসেবে অটো যোগ হওয়ার কথা — **অযাচাই**: IPA-তে (Keyboard Extension bundle-এ) ফাইলটি আছে কি না দেখুন; না থাকলে `project.yml`-এ resources হিসেবে যোগ করতে হবে। ফাইল না থাকলে অটো-কারেক্ট শুধু `BanglaFuzzyMatcher`-এর ছোট তালিকার ওপর চলে।
-    - **`KeyboardViewController.swift` ২১ নং-এ বদলানো হয়নি** — গ্লাস ও বাংলা মোডে শিফটের কাজ ২২ নং-এ হয়েছে।
-    - **অযাচাই:** compile হয়নি। build লাল হলে error log দিন। পরীক্ষা: `Tumi` + স্পেস → তুমি; `auto` → অটো; `larini` + স্পেস → পারিনি; `bool` + স্পেস → ভুল; `akdbhsbajsbjsjs` → ইংরেজিই।
-22. **KeyboardViewController ভাগ + গ্লাস + বাংলা মোডে অটো-শিফট বন্ধ — DONE (৪ ডিসেম্বর ২০২৬, commit `f79bfec`):**
-    - **পড়া ফাইল:** `CustomKeyboardExt/KeyboardViewController.swift` পুরোটা (শুরুর ~৩৬KB টুলে; শেষ অংশ ও সব delegate extension ইউজারের পেস্ট থেকে)। অন্য ফাইলের delegate প্রোটোকল সংজ্ঞা পড়া হয়নি — কোড যেমন ছিল তেমন কপি।
-    - **ভাগ (প্রতিটি <১৫KB, `private` সরানো — লজিক অপরিবর্তিত):** `KeyboardViewController.swift` ১০.৯KB (সার্ভিস, enum/struct, কনফিগ, স্টেট, ভিউ, lifecycle, `setupUI`, `applyTheme`, `reloadSettings`, `syncContext`, উচ্চতা); `KeyboardLayoutExt.swift` ১২.৬KB (long-press সারণি `static let`, সারি, `rebuildKeys`/`makeKey`, callout, কী-টাচ, `updateShiftUI`, `updateSpaceLabel`); `KeyboardTypingExt.swift` ১১.৯KB (long press, টাইপিং, `handleShiftTap`, ডিলিট, ট্র্যাকপ্যাড, `commitBuffer`, ইংরেজি prefix, `afterTextChange`, `updateAutoShift`); `KeyboardPanelExt.swift` ১৩.৬KB (সাজেশন, `switchPage`/`toggleLanguage`/`showPanel`, টোস্ট, `openHostApp`, `checkPendingVoiceText`, সব delegate extension)।
-    - **গ্লাস:** `viewDidLoad` ও `applyTheme()` উভয়ে `view.backgroundColor = .clear` (+ `inputView?.backgroundColor = .clear`); `setupUI()`-এ সবার পেছনে `blurView` (`UIVisualEffectView`, `.systemThinMaterial`, টাচ বন্ধ, চারদিকে পিন); থিমের `background` ৪৫% alpha-তে `blurView.contentView`-এ tint। `theme.background` `UIColor` ধরে নেওয়া হয়েছে (`KeyboardTheme.swift` পড়া হয়নি) — build লাল হলে প্রথমে এই লাইন দেখুন। প্যানেলগুলোর (ইমোজি/GIF/স্টিকার/সেটিংস) নিজস্ব ব্যাকগ্রাউন্ড থাকলে সেখানে ব্লার দেখা নাও যেতে পারে।
-    - **বাংলা মোডে শিফট:** `updateAutoShift()` বাংলা মোডে অটো-শিফট কখনো চালু করে না; ৩ সেকেন্ডের বেশি পুরোনো `.once` ও যেকোনো `.caps` সাফ করে `.off` করে। `toggleLanguage()` বাংলা মোডে ঢুকলে `shiftState = .off`। `handleShiftTap()` বাংলা মোডে **শুধু caps-lock (ডাবল-ট্যাপ) বন্ধ**; হাতে একবার চাপা Shift কাজ করে, কারণ ট ঠ ড ঢ ণ ষ লিখতে Avro-তে বড় হাতের অক্ষর লাগে। ইউজার `handleShiftTap()`-এও পুরো বন্ধ চেয়েছিলেন — সেটা করলে ওই অক্ষরগুলো লেখা যাবে না, তাই ইচ্ছাকৃতভাবে করা হয়নি; চাইলে `handleShiftTap()`-এর শুরুতে `if isBanglaMode { return }` দিন।
-    - **নতুন কোড লেখার নিয়ম:** সদস্য `private` দেবেন না; stored property শুধু `KeyboardViewController.swift`-এ; কোনো ফাইল ১৫KB পার হলে আবার ভাগ করুন।
-    - **অযাচাই:** compile হয়নি। পরীক্ষা: থিম বদলালে ব্লার থাকে কি না; বাংলা মোডে বাক্যের শুরুতে `t…` টাইপ করলে ত (অটো-শিফট নয়); Shift + `T` → ট; ইংরেজি মোডে অটো-ক্যাপিটালাইজ আগের মতো; সব প্যানেল ও toolbar বাটন (delegate) কাজ করে কি না।
+## ৩. Step ইতিহাস (অভিধান ও মেমোরি)
 
-- **অযাচাইকৃত:** Swift compiler নেই; উপরের কোড GitHub Actions build-এর আগে compile-যাচাই হয়নি। লাল হলে error log দিন।
+**Step 1 — Flat `UInt16` buffer (`DictionaryLoader`):** শব্দতালিকা ছোট-সংখ্যার array-তে সরিয়ে memory margin ২–১০MB থেকে ২৪–৩২MB-এ উঠেছে (wordCount ৭৮,৬৭২, ডিভাইসে যাচাই)।
 
-## বাকি (PENDING) — ইউজার বললে একটি একটি করে করুন
+**Step 2 — Line-by-line লোডিং + frequency:** পুরো ফাইল একবারে স্ট্রিং না করে লাইন ধরে লোড; `bn_freq.txt` থেকে frequency। ফল (ডিভাইসে যাচাই): প্রাথমিক ৪১MB, ব্যবহার ১৮–২৪MB, কোনো lag নেই।
 
-### Batch B (ইউজারের তালিকা)
-1. **Fuzzy matching (সাজেশন):** `larini` → `পারিনি`, `bool` → `ভুল` — `BanglaFuzzyMatcher` আগেই ছিল; ৪ ডিসেম্বর ২০২৬-এ স্পেসে অটো-কারেক্ট যোগ হয়েছে (২১ নং)। বাকি: ডিভাইসে পরীক্ষা, এবং `bangla_words.txt` আপলোড।
-2. **`Shared/BanglishDictionary.swift` সম্পসারণ:** ≥৫০০ কমন ইংরেজি শব্দ (number → নাম্বার, mobile → মোবাইল, system → সিস্টেম…)।
-3. **`SettingsPanel.swift` — বাকি অংশ (Control Center):** সাউন্ড টগল, বাকি ৫টি থিম (AMOLED, Pink, Blue, Forest, Sunset), Gemini key ফিল্ড, নাম্বার রো টগল, ইমোজি বাটন লুকানো, কী প্রিভিউ। (Height/Font/GIPHY শেষ।) GIPHY ফিল্ডে সরাসরি টাইপ করা কিবোর্ড এক্সটেনশনের ভেতরে কাজ করে কি না ডিভাইসে **যাচাই হয়নি**; না করলে **Paste** বাটন (ক্লিপবোর্ড থেকে) ব্যবহার করুন। `GIFPanel` সত্যিই `KeyboardSettings.giphyAPIKey` পড়ে কি না যাচাই করা বাকি (ফাইল পড়া হয়নি)। প্যানেলের ন্যূনতম উচ্চতা ৩১০pt।
-4. **Host App — Custom Color Picker** (`KeyboardTheme.custom()` তৈরি আছে) — এখনো সেটিংস কিবোর্ডে পৌঁছায় না, তাই কিবোর্ডের ভেতরে দিতে হবে (অগ্রাধিকার কম)।
-5. **`KeyboardViewController.swift`:** গ্লাস ও বাংলা মোডে শিফট — **DONE** (২২ নং)। ফাইল ভাগও শেষ।
-6. **`BanglaPhoneticEngine.swift` (২৭KB) ভাগ/`knownWord(for:)` যোগ** — যাতে `AvroConverter.priorityWords`-এর অনুলিপি তুলে দেওয়া যায়; এবং `PROJECT_NOTES.md` ছোট করা (পুরোনো সম্পন্ন এন্ট্রি আলাদা archive ফাইলে)।
+**Step 3 — ১৫,০০০ নতুন শব্দ:** `bn_freq.txt`-এর সবচেয়ে বেশি ব্যবহৃত অথচ অভিধানে না-থাকা শব্দ যোগ। ৭৮,৬৭২ + ১৫,০০০ = **৯৩,৬৭২** শব্দ; memory ≈৩০MB (ডিভাইস স্ক্রিনশট)।
 
-### অন্যান্য ব্যাকলগ
-- পরবর্তী শব্দ পূর্বাভাস, লাইভ ইনসার্ট (কমপোজিং অংশ টেক্সট বক্সে), ট ঠ ড ঢ ণ ষ-র জন্য ছোট হাতের বিকল্প বানান (কঠিন case-fold মোড চালু করলে লাগবে)।
-- `KeyboardSettings.suiteName` / `appGroupAvailable` / `sharedContainerURL` / `diagnosticSummary` / `storage`-এর বাকি কলগুলো খুঁজে সরানো (এখন নিষ্ক্রিয় স্টাব; `ContentView` আর ডাকে না; বাকিগুলোর জন্য repo জুড়ে `grep` দরকার)।
-- ডিভাইসে যাচাই: ২২ নং-এর অযাচাই তালিকা।
+**Step 4 — নিরাপদ অটো-কারেক্ট:** `DictionaryLoader`-এ নতুন function `getBestAutoCorrection`। কঠোর নিয়ম: (ক) max cost ≤ 0.4, এবং (খ) সেরা candidate-এর frequency দ্বিতীয় candidate-এর অন্তত ১০ গুণ হতে হবে। দুটোর একটি না মিললে শব্দ বদলায় না। `nearestWord` অটো-কারেক্টে ব্যবহার **হয় না**।
 
-## জানা সীমাবদ্ধতা
+**Step 5 — Hooks wiring (commit `0e3d083`, `main`) — build সফল, ডিভাইসে যাচাইকৃত ও কাজ করছে:**
+- `KeyboardTypingExt.swift`: `convertWord(folded)` → `convertWord(folded, isStandardContext: context == .standard)`। অর্থাৎ email/URL/নাম্বার ফিল্ডে অটো-কারেক্ট চলবে না।
+- `KeyboardViewController.swift` (`viewDidLoad`): `AvroConverter.isLearnedWord = { [weak self] word in self?.learnedWords.contains(word) ?? false }`। অর্থাৎ ইউজারের শেখা শব্দ আর "ভুল" ধরে বদলানো হবে না।
+- `LearnedWordsManager.swift`: নতুন `contains(_:)`।
 
-- `bn-BD` স্পিচ রিকগনিশন আপল সমর্থন না করলে ইংরেজি রিকগনাইজার + ফোনেটিক রূপান্তর ব্যবহার হয়।
-- কিবোর্ড থেকে হোস্ট অ্যাপ খোলা (responder chain হ্যাক) iOS ভার্সনের ওপর নির্ভরশীল/অপরীক্ষিত।
-- বাংলা মোডে টাইপ করা শব্দ স্পেস/সাজেশনের আগ পর্যন্ত সাজেশন বারে থাকে (বাফার পদ্ধতি)।
-- Quick Backspace বাংলায় মাঝে এক অক্ষর কম/বেশি মুছতে পারে (iOS কোন ক্লাস্টার একসাথে মোছে তার ওপর নির্ভর)।
-- GIF/স্টিকার: কপি-পেস্ট পদ্ধতি (Full Access লাগে); GIPHY ও Gemini key কিবোর্ডের ভেতরেই সেট করতে হয়।
-- অটো-কারেক্ট ভুলবশত বৈধ কিন্তু অচেনা শব্দ (যেমন নাম) বদলে ফেলতে পারে, বিশেষ করে `bangla_words.txt` না থাকলে। চাইলে `AvroConverter.autoCorrectEnabled = false` বা `minimum` দৈর্ঘ্য (এখন ৪) বাড়ান।
-- বাংলা মোডে caps-lock (ডাবল-ট্যাপ Shift) বন্ধ; হাতে একবার চাপা Shift চলে (ট/ঠ/ড/ঢ/ণ/ষ-র জন্য)।
+## ৪. বর্তমান সত্যিকারের অবস্থা (ডিভাইস অনুযায়ী)
+
+- অটো-কারেক্ট **ON**।
+- অভিধান: **৯৩,৬৭২ শব্দ**, memory ≈৩০MB।
+- "Reset Learned Words" বাটন **আছে**।
+- `bn_freq.txt` ও `bangla_words.txt` repo-তে commit করা নেই; build-এর আগে `Scripts/download_lang_data.sh` এগুলো `Shared/` ফোল্ডারে নামায়।
+- **App Group কাজ করে না** (ইউজারের নিজস্ব Apple Developer অ্যাকাউন্ট নেই, শেয়ার্ড সার্টিফিকেটের profile-এ আমাদের group নেই)। সব সেটিংস `UserDefaults.standard`-এ, কিবোর্ডের ভেতরের ⚙️ `SettingsPanel` থেকেই বদলাতে হয়; Host App থেকে কিবোর্ডে ডেটা যায় না।
+- Step 5 (hooks wiring) ডিভাইসে চালিয়ে যাচাই হয়েছে, ঠিকভাবে কাজ করছে।
+
+## ৫. ধরে রাখার ডিজাইন সিদ্ধান্ত
+
+- **App Group ঠিক করার চেষ্টা নয়।** Pasteboard/Clipboard fallback-ই পথ।
+- **Case-fold:** শব্দের প্রথম অক্ষর বড় হাতের হলে ছোট ধরা হয়, তবে প্রথম অক্ষর `T/D/N/R` হলে নয়। পুরো-বড়-হাতের শব্দ পুরোটা ছোট। মাঝের বড় হাতের অক্ষর (`paTa`) Avro নিয়মে থাকে (ট ঠ ড ঢ ণ ষ লেখার জন্য)। `Tumi`/`tumi`/`TUMI` সব `তুমি` (অভিধান-অগ্রাধিকার)।
+- **গিবরিশ গার্ড:** অভিধান-বহির্ভূত শব্দ ২৪ অক্ষরের বেশি, ব্যঞ্জনের সারি ৩-এর বেশি, বা একই ব্যঞ্জন ৩+ বার হলে raw ইংরেজি ফেরত।
+- **বাংলা মোডে অটো-শিফট বন্ধ**; হাতে একবার চাপা Shift চলে (ট/ঠ/ড/ঢ/ণ/ষ-র জন্য), caps-lock বন্ধ।
+- **গ্লাস UI:** `view` স্বচ্ছ, পেছনে `blurView`, থিমের রং ৪৫% tint।
+- **থিম:** ৮টি preset (`dark`, `light`, `neon`, `amoled`, `pink`, `blue`, `forest`, `sunset`) আছে; `SettingsPanel` এখন শুধু Dark/Light/Neon দেখায়।
+- `BanglaPhoneticEngine.swift` (~২৭ KB) এখনো বড়; ইঞ্জিনের অভিধানের একটি অনুলিপি `AvroConverter.priorityWords`-এ আছে (ইঞ্জিনে শব্দ যোগ করলে এখানেও করুন)।
+
+## ৬. বাকি (PENDING) — একটি একটি করে
+
+1. **Next-word prediction** (`bn_bigrams.txt` ব্যবহার করে) — **#১ অগ্রাধিকার**।
+2. **বাকি ৫টি থিম** `SettingsPanel`-এ যোগ: AMOLED, Pink, Blue, Forest, Sunset।
+3. `BanglishDictionary` সম্প্রসারণ (≥৫০০ কমন ইংরেজি শব্দ)।
+4. `SettingsPanel`-এর বাকি: সাউন্ড টগল, Gemini key ফিল্ড, নাম্বার রো টগল, ইমোজি বাটন লুকানো, কী প্রিভিউ।
+5. `BanglaPhoneticEngine` ভাগ + `knownWord(for:)` যোগ (অনুলিপি তুলে দিতে)।
+6. Custom Color Picker (অগ্রাধিকার কম)।
+7. `KeyboardSettings`-এর নিষ্ক্রিয় stub (`suiteName`, `appGroupAvailable`…)-এর বাকি কল `grep` করে সরানো।
+
+## ৭. জানা সীমাবদ্ধতা
+
+- **App Group কাজ করে না এবং শেয়ার্ড সার্টিফিকেটে ঠিক করা সম্ভব নয়** (নিশ্চিত)। তাই Host App থেকে কিবোর্ডে ডেটা যায় না; সব সেটিংস কিবোর্ডের ভেতরের ⚙️ প্যানেলে।
+- অটো-কারেক্ট বৈধ কিন্তু অচেনা শব্দ (যেমন নাম) বদলে ফেলতে পারে।
+- বাংলা মোডে টাইপ করা শব্দ স্পেস বা সাজেশনের আগ পর্যন্ত বাফারে থাকে, টেক্সট বক্সে নয়।
+- Quick Backspace বাংলায় মাঝে এক অক্ষর কম/বেশি মুছতে পারে।
+- GIF/স্টিকার কপি-পেস্ট পদ্ধতি (Full Access লাগে)।
+- `bn-BD` স্পিচ সমর্থিত না হলে ইংরেজি রিকগনাইজার + ফোনেটিক রূপান্তর।
