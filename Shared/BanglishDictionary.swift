@@ -55,12 +55,20 @@ enum BanglishDictionary {
 
     private static func ingest(_ line: String, into words: inout [String: String], best: inout [String: Int]) {
         guard !line.hasPrefix("#") else { return }
-        let parts = line.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\r" })
-        guard parts.count >= 2 else { return }
+        // CSV (কমা আছে): শুধু কমা দিয়ে ভাগ; নইলে space/tab দিয়ে। দুই ক্ষেত্রেই trim + কোটেশন ছাঁটা
+        let trimSet = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\""))
+        let parts: [String]
+        if line.contains(",") {
+            parts = line.split(separator: ",", omittingEmptySubsequences: false)
+                .map { $0.trimmingCharacters(in: trimSet) }
+        } else {
+            parts = line.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\r" }).map(String.init)
+        }
+        guard parts.count >= 2, !parts[0].isEmpty, !parts[1].isEmpty, !parts[0].contains(" ") else { return }
         let key = parts[0].lowercased()
         let freq = parts.count >= 3 ? (Int(parts[2]) ?? 0) : 0
         if let current = best[key], current >= freq { return }
-        words[key] = String(parts[1])
+        words[key] = parts[1]
         best[key] = freq
     }
 
