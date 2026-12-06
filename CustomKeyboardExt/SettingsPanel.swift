@@ -27,8 +27,8 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
     private let contentStack = UIStackView()
 
     private let themeLabel = UILabel()
-    private let themeControl = UISegmentedControl(items: ["Dark", "Light", "Neon", "Cyan", "Midnight"])
-    private let themeIDs = ["dark", "light", "neon", "neoncyan", "midnight"]
+    /// সব প্রিসেট থিমের আড়াআড়ি স্ক্রলযোগ্য চিপ-সারি (`KeyboardTheme.all`)
+    private let themePicker = ThemeChipPicker(frame: .zero)
 
     /// কোণা, বর্ডার, গ্লো, গ্লাস স্লাইডার (লাইভ প্রভাব, rebuild লাগে না)
     private let styleControls = KeyStyleControls(frame: .zero)
@@ -97,9 +97,9 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
         // থিম
         themeLabel.text = "থিম"
         themeLabel.font = .systemFont(ofSize: 14, weight: .medium)
-        themeControl.addTarget(self, action: #selector(themeChanged), for: .valueChanged)
+        themePicker.onSelect = { [weak self] id in self?.delegate?.settingsPanelDidSelectTheme(id) }
         contentStack.addArrangedSubview(themeLabel)
-        contentStack.addArrangedSubview(themeControl)
+        contentStack.addArrangedSubview(themePicker)
         contentStack.addArrangedSubview(styleControls)
 
         // টগল
@@ -112,6 +112,9 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
         addToggle("Number Row (সংখ্যার সারি)", relayout: true,
                   read: { KeyboardSettings.showNumberRow },
                   write: { KeyboardSettings.defaults.set($0, forKey: KeyboardSettings.Key.showNumberRow.rawValue) })
+        addToggle("বাংলা সংখ্যা (বাংলা মোডে ০–৯)", relayout: true,
+                  read: { BanglaDigits.enabled },
+                  write: { BanglaDigits.enabled = $0 })
         addToggle("Hide Emoji Button", relayout: true,
                   read: { KeyboardSettings.hideEmojiButton },
                   write: { KeyboardSettings.defaults.set($0, forKey: KeyboardSettings.Key.hideEmojiButton.rawValue) })
@@ -182,9 +185,7 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
             contentStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -8),
             contentStack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor, constant: 12),
             contentStack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor, constant: -12),
-            contentStack.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor, constant: -24),
-
-            themeControl.heightAnchor.constraint(equalToConstant: 36)
+            contentStack.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor, constant: -24)
         ])
     }
 
@@ -279,14 +280,7 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
             row.toggle.onTintColor = theme.accentColor
         }
 
-        // নির্বাচিত সেগমেন্টের লেখা: accent উজ্জ্বল (যেমন cyan) হলে কালো, নইলে সাদা — যেন সবসময় পড়া যায়
-        let segmentFont = UIFont.systemFont(ofSize: 13, weight: .medium)
-        let selectedText: UIColor = theme.accentColor.luminance > 0.6 ? .black : .white
-        themeControl.backgroundColor = theme.keyBackground
-        themeControl.selectedSegmentTintColor = theme.accentColor
-        themeControl.setTitleTextAttributes([.foregroundColor: theme.keyText, .font: segmentFont], for: .normal)
-        themeControl.setTitleTextAttributes([.foregroundColor: selectedText, .font: segmentFont], for: .selected)
-
+        themePicker.applyTheme(theme)
         styleControls.applyTheme(theme)
 
         for label in [heightLabel, fontLabel] {
@@ -315,13 +309,7 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
 
     /// প্যানেল দেখানোর আগে সেভ করা মান থেকে কন্ট্রোল সাজায়
     func reloadValues() {
-        let currentID = ThemeManager.shared.currentThemeID
-        if let index = themeIDs.firstIndex(of: currentID) {
-            themeControl.selectedSegmentIndex = index
-        } else {
-            // অন্য থিম (AMOLED, Pink ইত্যাদি) থাকলে কোনো সেগমেন্ট নির্বাচিত দেখাবে না
-            themeControl.selectedSegmentIndex = UISegmentedControl.noSegment
-        }
+        themePicker.select(id: ThemeManager.shared.currentThemeID)
 
         styleControls.reload()
 
@@ -390,12 +378,6 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
 
     // MARK: - Actions
 
-    @objc private func themeChanged() {
-        let index = themeControl.selectedSegmentIndex
-        guard index >= 0, index < themeIDs.count else { return }
-        delegate?.settingsPanelDidSelectTheme(themeIDs[index])
-    }
-
     private func toggleChanged(_ index: Int) {
         guard index < toggleRows.count else { return }
         let row = toggleRows[index]
@@ -405,7 +387,7 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
         }
     }
 
-    /// স্লাইডার টানার সময় শুধু শতকরা লেখা বদলায় (ভারী rebuild নয়)
+    /// স্লাইডার টানার সময় শুধু শতকরা লেখা বদলায় (ভারি rebuild নয়)
     @objc private func sliderMoved() {
         updateValueLabels()
     }

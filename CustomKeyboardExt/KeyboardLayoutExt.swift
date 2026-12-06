@@ -52,7 +52,10 @@ extension KeyboardViewController {
         var result: [[KeySpec]] = []
 
         if settings.showNumberRow {
-            result.append("1234567890".map { KeySpec(id: String($0), kind: .symbol) })
+            // বাংলা মোডে ০–৯ (লং-প্রেসে ইংরেজি), নইলে 1–0
+            result.append("1234567890".map {
+                KeySpec(id: BanglaDigits.localized(String($0), isBanglaMode: isBanglaMode), kind: .symbol)
+            })
         }
 
         let row1 = "qwertyuiop".map { KeySpec(id: String($0)) }
@@ -109,7 +112,9 @@ extension KeyboardViewController {
             first = ["[", "]", "{", "}", "#", "%", "^", "*", "+", "="]
             second = ["_", "\\", "|", "~", "<", ">", "€", "£", "¥", "•"]
         } else {
+            // বাংলা মোডে ০–৯ (লং-প্রেসে ইংরেজি), নইলে 1–0
             first = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]
+                .map { BanglaDigits.localized($0, isBanglaMode: isBanglaMode) }
             second = ["-", "/", ":", ";", "(", ")", "৳", "&", "@", "\""]
         }
 
@@ -157,6 +162,7 @@ extension KeyboardViewController {
             return KeyboardViewController.topRowSymbolAlternates[id]
         }
         return KeyboardViewController.topRowDigitAlternates[id]
+            .map { BanglaDigits.localized($0, isBanglaMode: isBanglaMode) }
     }
 
     // MARK: - Build keys
@@ -217,6 +223,10 @@ extension KeyboardViewController {
                 key.alternate = alt
                 if !settings.hidePopupKeys { key.setHint(alt) }
             }
+        } else if spec.kind == .symbol, let latin = BanglaDigits.latin(forBangla: spec.id) {
+            // বাংলা অঙ্কের কী: লং-প্রেসে ইংরেজি অঙ্ক
+            key.alternate = latin
+            if !settings.hidePopupKeys { key.setHint(latin) }
         }
 
         key.addTarget(self, action: #selector(keyTouchDown(_:)), for: .touchDown)
