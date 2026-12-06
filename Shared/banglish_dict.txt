@@ -1,4 +1,3 @@
-﻿Banglish,Bangla
 a,আ
 aagami,আগামী
 aage,আগে
