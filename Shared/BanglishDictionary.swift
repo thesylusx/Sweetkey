@@ -11,50 +11,76 @@ enum BanglishDictionary {
         let tail = String(word.dropFirst())
         guard tail == tail.lowercased() else { return nil }
         let key = word.lowercased()
-        return table[key] ?? massive[key]
+        return table[key] ?? massiveLookup(key)
     }
 
     // MARK: - বড় অভিধান (banglish_dict.txt)
 
     private final class BundleToken {}
 
-    /// লাইন-প্রতি ফরম্যাট: `banglish bangla` অথবা `banglish bangla frequency`; `#` দিয়ে শুরু লাইন মন্তব্য।
-    /// একই banglish-এর একাধিক এন্ট্রিতে বেশি frequency জেতে (সমান হলে আগেরটা)।
+    private struct Entry {
+        let key: String
+        let value: String
+        let freq: Int32
+        let order: Int32   // ফাইলের ক্রম (সমান frequency-তে আগেরটা জেতার জন্য)
+    }
+
+    /// লাইন-প্রতি ফরম্যাট: `banglish bangla [frequency]` অথবা CSV `banglish,bangla[,frequency]`; `#` দিয়ে শুরু লাইন মন্তব্য।
+    /// লোডের পর key-ক্রমে sorted array (একই key-এর একাধিক এন্ট্রিতে বেশি frequency জেতে, সমান হলে আগেরটা)।
+    /// হুবহু খোঁজা ও প্রিফিক্স সাজেশন দুটোই binary search দিয়ে — আলাদা Dictionary রাখা হয় না (RAM সাশ্রয়)।
     /// প্রথম ব্যবহারে একবারই লোড হয় (thread-safe lazy static)। ফাইল না থাকলে খালি।
-    private static let massive: [String: String] = loadMassive()
+    private static let massive: [Entry] = loadMassive()
 
     /// ব্যাকগ্রাউন্ডে আগেভাগে লোড (প্রথম কিস্ট্রোকে যেন আটকে না যায়)
     static func preload() {
         DispatchQueue.global(qos: .utility).async { _ = massive }
     }
 
-    private static func loadMassive() -> [String: String] {
+    private static func loadMassive() -> [Entry] {
         let name = "banglish_dict", ext = "txt"
         guard let url = Bundle.main.url(forResource: name, withExtension: ext)
                 ?? Bundle(for: BundleToken.self).url(forResource: name, withExtension: ext),
-              let data = try? Data(contentsOf: url, options: .alwaysMapped) else { return [:] }
+              let data = try? Data(contentsOf: url, options: .alwaysMapped) else { return [] }
 
-        var words: [String: String] = [:]
-        var best: [String: Int] = [:]   // শুধু লোডের সময় লাগে, শেষে ফেলে দেওয়া হয়
+        var entries: [Entry] = []
         data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
             let bytes = raw.bindMemory(to: UInt8.self)
             // UTF-8 BOM থাকলে বাদ
             var lineStart = (bytes.count >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF) ? 3 : 0
+            var order: Int32 = 0
             // mmap করা বাইট থেকে এক লাইন করে পড়া — পুরো ফাইল কখনো একটা String হয় না
             for index in 0...bytes.count {
                 guard index == bytes.count || bytes[index] == 0x0A else { continue }
                 if index > lineStart {
                     let line = String(decoding: UnsafeBufferPointer(rebasing: bytes[lineStart..<index]), as: UTF8.self)
-                    ingest(line, into: &words, best: &best)
+                    if let entry = parse(line, order: order) {
+                        entries.append(entry)
+                        order &+= 1
+                    }
                 }
                 lineStart = index + 1
             }
         }
-        return words
+
+        // key বাড়তি → frequency কমতি → ফাইলের ক্রম
+        entries.sort { first, second in
+            if first.key != second.key { return first.key < second.key }
+            if first.freq != second.freq { return first.freq > second.freq }
+            return first.order < second.order
+        }
+
+        // একই key-এর সেরা (প্রথম) এন্ট্রিটাই রাখা
+        var unique: [Entry] = []
+        unique.reserveCapacity(entries.count)
+        for entry in entries {
+            if let last = unique.last, last.key == entry.key { continue }
+            unique.append(entry)
+        }
+        return unique
     }
 
-    private static func ingest(_ line: String, into words: inout [String: String], best: inout [String: Int]) {
-        guard !line.hasPrefix("#") else { return }
+    private static func parse(_ line: String, order: Int32) -> Entry? {
+        guard !line.hasPrefix("#") else { return nil }
         // CSV (কমা আছে): শুধু কমা দিয়ে ভাগ; নইলে space/tab দিয়ে। দুই ক্ষেত্রেই trim + কোটেশন ছাঁটা
         let trimSet = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\""))
         let parts: [String]
@@ -64,24 +90,84 @@ enum BanglishDictionary {
         } else {
             parts = line.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\r" }).map(String.init)
         }
-        guard parts.count >= 2, !parts[0].isEmpty, !parts[1].isEmpty, !parts[0].contains(" ") else { return }
+        guard parts.count >= 2, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
         let key = parts[0].lowercased()
-        let freq = parts.count >= 3 ? (Int(parts[2]) ?? 0) : 0
-        if let current = best[key], current >= freq { return }
-        words[key] = parts[1]
-        best[key] = freq
+        // শুধু ফাঁকা/কনট্রোল-বিহীন ASCII key (সাজানো-ক্রম ও প্রিফিক্স সর্চের নির্ভরযোগ্যতার জন্য)
+        guard key.utf8.allSatisfy({ $0 > 0x20 && $0 < 0x80 }) else { return nil }
+        let freq = parts.count >= 3 ? Int32(clamping: Int(parts[2]) ?? 0) : 0
+        return Entry(key: key, value: parts[1], freq: freq, order: order)
     }
 
-    /// প্রিফিক্স দিয়ে সাজেশন (অভিধানের শব্দ থেকে)
+    /// প্রথম যে ইনডেক্সে key >= target (binary search)
+    private static func lowerBound(_ target: String, in entries: [Entry]) -> Int {
+        var low = 0
+        var high = entries.count
+        while low < high {
+            let mid = (low + high) / 2
+            if entries[mid].key < target { low = mid + 1 } else { high = mid }
+        }
+        return low
+    }
+
+    private static func massiveLookup(_ key: String) -> String? {
+        let entries = massive
+        let index = lowerBound(key, in: entries)
+        guard index < entries.count, entries[index].key == key else { return nil }
+        return entries[index].value
+    }
+
+    /// বেশি frequency আগে; সমান হলে ছোট key (যা টাইপ করার সবচেয়ে কাছের) আগে
+    private static func isBetter(_ first: Entry, _ second: Entry) -> Bool {
+        if first.freq != second.freq { return first.freq > second.freq }
+        return first.key.utf8.count < second.key.utf8.count
+    }
+
+    /// বড় অভিধান থেকে প্রিফিক্স সাজেশন: binary search-এ শুরুর জায়গা বের করে মিলে যাওয়া আশেপাশের অংশটুকু স্ক্যান
+    /// (সর্বোচ্চ ৪০০০ এন্ট্রি), সেরা `limit` টির বাংলা শব্দ ফেরত। হুবহু মিল (যা আগের স্লটে আছে) বাদ।
+    private static func massiveSuggestions(for prefix: String, limit: Int) -> [String] {
+        let entries = massive
+        guard !entries.isEmpty, limit > 0 else { return [] }
+        let maxScan = 4000
+
+        var best: [Entry] = []
+        var index = lowerBound(prefix, in: entries)
+        var scanned = 0
+        while index < entries.count, scanned < maxScan {
+            let entry = entries[index]
+            index += 1
+            guard entry.key.hasPrefix(prefix) else { break }
+            scanned += 1
+            if entry.key == prefix { continue }
+
+            // একই বাংলা শব্দ দুইবার নয় — ভালোটা রাখা
+            if let duplicate = best.firstIndex(where: { $0.value == entry.value }) {
+                guard isBetter(entry, best[duplicate]) else { continue }
+                best.remove(at: duplicate)
+            }
+
+            var position = best.count
+            while position > 0, isBetter(entry, best[position - 1]) { position -= 1 }
+            if position < limit {
+                best.insert(entry, at: position)
+                if best.count > limit { best.removeLast() }
+            }
+        }
+        return best.map { $0.value }
+    }
+
+    /// প্রিফিক্স দিয়ে সাজেশন: আগে বড় অভিধান (frequency-ক্রমে), তারপর হাতে-লেখা ছোট তালিকা দিয়ে ভরাট
     static func suggestions(for prefix: String, limit: Int = 3) -> [String] {
         let key = prefix.lowercased()
         guard key.count >= 2 else { return [] }
+
+        var result = massiveSuggestions(for: key, limit: limit)
+        if result.count >= limit { return result }
+
         let matches = table.filter { $0.key.hasPrefix(key) && $0.key != key }
         let sorted = matches.sorted { first, second in
             if first.key.count != second.key.count { return first.key.count < second.key.count }
             return first.key < second.key
         }
-        var result: [String] = []
         for item in sorted {
             if !result.contains(item.value) { result.append(item.value) }
             if result.count == limit { break }
