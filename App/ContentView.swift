@@ -2,6 +2,8 @@ import SwiftUI
 
 struct ContentView: View {
 
+    @Environment(\.scenePhase) private var scenePhase
+
     // MARK: - থিম ও ফিডব্যাক
     @AppStorage(KeyboardSettings.Key.selectedTheme.rawValue, store: KeyboardSettings.defaults)
     private var selectedTheme: String = KeyboardSettings.Default.theme
@@ -74,7 +76,16 @@ struct ContentView: View {
             .background(Color(.systemGroupedBackground).ignoresSafeArea())
             .navigationTitle("Sweetkey")
             .navigationBarTitleDisplayMode(.inline)
-            .onAppear { refreshStatus() }
+            .onAppear {
+                refreshStatus()
+                KeyboardSettings.publishSyncIfChanged()
+            }
+            .onChange(of: KeyboardSettings.settingsSignature) { _ in
+                KeyboardSettings.publishSyncIfChanged()
+            }
+            .onChange(of: scenePhase) { _ in
+                if scenePhase != .active { KeyboardSettings.publishSyncIfChanged() }
+            }
             .sheet(isPresented: $showVoice) { VoiceInputView() }
             .confirmationDialog("সব সেটিংস ডিফল্টে ফেরাবেন?", isPresented: $showResetConfirm, titleVisibility: .visible) {
                 Button("ডিফল্টে ফেরান", role: .destructive) {
@@ -151,7 +162,7 @@ struct ContentView: View {
             Image(systemName: "info.circle.fill")
                 .font(.title3)
                 .foregroundColor(Color.orange)
-            Text("এই অ্যাপের সেটিংস কিবোর্ডে পৌঁছায় না। কিবোর্ড কাস্টমাইজ করতে কিবোর্ডের ভেতরে ⚙️ বাটন চাপুন। এখানের সেটিংস প্রিভিউ ও Voice Input-এর জন্য।")
+            Text("এই অ্যাপে সেটিংস বদলালে কিবোর্ড পরেরবার খোলার সময় (Full Access চালু থাকলে) নিজে থেকেই তা নিয়ে নেয়। শুধু বদলানো সেটিংসই যায়; API key যায় না। Full Access বন্ধ থাকলে কিবোর্ডের ভেতরের ⚙️ বাটন ব্যবহার করুন।")
                 .font(.footnote)
                 .foregroundColor(Color.primary)
                 .fixedSize(horizontal: false, vertical: true)

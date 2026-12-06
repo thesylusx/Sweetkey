@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import UIKit
 
 /// সব সেটিংসের একমাত্র উৎস।
 /// Host App (SwiftUI) এবং Keyboard Extension দুটোই এই ফাইল থেকে একই key ও একই ডিফল্ট মান পড়ে।
@@ -7,7 +8,9 @@ import CoreGraphics
 /// ইউজারের নিজস্ব Apple Developer অ্যাকাউন্ট নেই (শেয়ার্ড সার্টিফিকেট) — তাই App Group ব্যবহার করা হয় না।
 /// সব সেটিংস **কঠোরভাবে `UserDefaults.standard`-এ** সেভ হয়। কোনো App Group / suite / provisioning profile
 /// খোঁজা হয় না, যাতে ভুল করেও রিসেলারের (বা অন্য কারো) গ্রুপে সেটিংস না লেখা হয়।
-/// Host App ও Keyboard Extension আলাদা স্টোরেজ দেখে; কিবোর্ডের সেটিংস কিবোর্ডের ভেতরের ⚙️ প্যানেল থেকেই বদলাতে হয়।
+/// Host App ও Keyboard Extension আলাদা স্টোরেজ দেখে। তাই Host App → Keyboard সেটিংস পাঠানো হয় ক্লিপবোর্ডের
+/// (localOnly, ১০ মিনিট মেয়াদি, কাস্টম টাইপের) JSON payload দিয়ে — নিচের `Sync` অংশ দেখুন (Full Access লাগে)।
+/// Full Access বন্ধ থাকলে কিবোর্ডের সেটিংস কিবোর্ডের ভেতরের ⚙️ প্যানেল থেকেই বদলাতে হয়।
 enum KeyboardSettings {
 
     // MARK: - Storage (শুধু UserDefaults.standard)
@@ -48,7 +51,7 @@ enum KeyboardSettings {
 
     /// অ্যাপ ও কিবোর্ডের ডায়াগনস্টিক আউটপুট
     static var diagnosticSummary: String {
-        return "স্টোরেজ: UserDefaults.standard (App Group ব্যবহৃত হয় না)"
+        return "স্টোরেজ: UserDefaults.standard (App Group ব্যবহৃত হয় না); Host App → Keyboard সিঙ্ক: ক্লিপবোর্ড"
     }
 
     // MARK: - Keys
@@ -278,8 +281,10 @@ enum KeyboardSettings {
     // MARK: - Diagnostics
 
     /// কিবোর্ড এক্সটেনশন যতবার চালু হয়, এই সময় লিখে রাখে (নিজের লোকাল স্টোরেজে)। App Group না থাকায় Host App এটা দেখতে পায় না।
+    /// একই সাথে Host App-এর পাঠানো পেন্ডিং সেটিংস (ক্লিপবোর্ড sync) গ্রহণ করে — কিবোর্ড viewWillAppear-এ এটা প্রথমেই ডাকে, তারপর reloadSettings()।
     static func touchHeartbeat() {
         defaults.set(Date().timeIntervalSince1970, forKey: Key.heartbeat.rawValue)
+        applySyncFromPasteboard()
     }
 
     static var lastHeartbeat: Date? {
@@ -300,5 +305,95 @@ enum KeyboardSettings {
         for key in keys {
             defaults.removeObject(forKey: key.rawValue)
         }
+    }
+}
+
+// MARK: - Sync (App Group ছাড়া: Host App → Keyboard, ক্লিপবোর্ডের মাধ্যমে)
+
+/// কীভাবে কাজ করে:
+/// 1. Host App-এ কোনো সেটিং বদলালে `publishSyncIfChanged()` শুধু বদলে যাওয়া মানগুলোর JSON
+///    কাস্টম পেস্টবোর্ড টাইপে (localOnly, ১০ মিনিট মেয়াদি) রাখে। এতে সাধারণ টেক্সট ক্লিপবোর্ড হিস্ট্রিতে কিছু যোগ হয় না।
+/// 2. কিবোর্ড দেখা দিলে (`touchHeartbeat()` → `applySyncFromPasteboard()`) সেটা পড়ে নিজের UserDefaults-এ বসায়
+///    এবং payload মুছে দেয়। এর জন্য Full Access লাগে; বন্ধ থাকলে কিছু হয় না, ⚙️ প্যানেল আগের মতো কাজ করে।
+/// 3. API key ইচ্ছাকৃতভাবে sync হয় না (ক্লিপবোর্ডে গোপন কী রাখা হয় না)।
+/// 4. প্রথমবার শুধু বেসলাইন সেভ হয়, কিছু পাঠানো হয় না — যাতে কিবোর্ডের ⚙️ সেটিংস হঠাৎ ডিফল্টে না ফেরে।
+extension KeyboardSettings {
+
+    private static let syncType = "com.sweetkey.settings-sync"
+    private static let lastPublishedKey = "sync.lastPublished"
+    private static let lastAppliedKey = "sync.lastAppliedStamp"
+
+    private static var isExtensionProcess: Bool {
+        return Bundle.main.bundleURL.pathExtension == "appex"
+    }
+
+    /// sync হওয়া সেটিংসের বর্তমান কার্যকর মান (API key বাদ)
+    private static func syncValues() -> [String: Any] {
+        return [
+            Key.selectedTheme.rawValue: selectedThemeID,
+            Key.haptics.rawValue: hapticsEnabled,
+            Key.sound.rawValue: soundEnabled,
+            Key.heightScale.rawValue: heightScale,
+            Key.fontScale.rawValue: fontScale,
+            Key.longPressDelay.rawValue: longPressDelay,
+            Key.hidePopupKeys.rawValue: hidePopupKeys,
+            Key.autoCapitalization.rawValue: autoCapitalization,
+            Key.showNumberRow.rawValue: showNumberRow,
+            Key.hideEmojiButton.rawValue: hideEmojiButton,
+            Key.quickBackspace.rawValue: quickBackspace,
+            Key.showKeyPreview.rawValue: showKeyPreview,
+            Key.keyCornerRadius.rawValue: keyCornerRadius,
+            Key.autoCorrect.rawValue: autoCorrect,
+            Key.customBackground.rawValue: customBackgroundHex,
+            Key.customKeyColor.rawValue: customKeyHex,
+            Key.customAccent.rawValue: customAccentHex,
+            Key.customText.rawValue: customTextHex
+        ]
+    }
+
+    /// Host App: শেষ sync-এর পর যা বদলেছে শুধু তা ক্লিপবোর্ডে রাখে
+    static func publishSyncIfChanged() {
+        guard !isExtensionProcess else { return }
+        let current = syncValues()
+        let fingerprint = current.mapValues { "\($0)" }
+        guard let last = defaults.dictionary(forKey: lastPublishedKey) as? [String: String] else {
+            defaults.set(fingerprint, forKey: lastPublishedKey)
+            return
+        }
+        var delta: [String: Any] = [:]
+        for (key, value) in current where last[key] != fingerprint[key] {
+            delta[key] = value
+        }
+        guard !delta.isEmpty else { return }
+        let payload: [String: Any] = ["stamp": Date().timeIntervalSince1970, "values": delta]
+        guard let data = try? JSONSerialization.data(withJSONObject: payload) else { return }
+        let board = UIPasteboard.general
+        board.setItems(
+            [[syncType: data]],
+            options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)]
+        )
+        guard board.contains(pasteboardTypes: [syncType]) else { return }
+        defaults.set(fingerprint, forKey: lastPublishedKey)
+    }
+
+    /// Keyboard Extension: পেন্ডিং payload নিজের UserDefaults-এ বসায় ও ক্লিপবোর্ড থেকে মুছে দেয়
+    @discardableResult
+    static func applySyncFromPasteboard() -> Bool {
+        guard isExtensionProcess else { return false }
+        let board = UIPasteboard.general
+        guard board.contains(pasteboardTypes: [syncType]),
+              let data = board.data(forPasteboardType: syncType),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let values = object["values"] as? [String: Any] else { return false }
+        let stamp = (object["stamp"] as? Double) ?? 0
+        if stamp > defaults.double(forKey: lastAppliedKey) {
+            let allowed = Set(syncValues().keys)
+            for (key, value) in values where allowed.contains(key) && (value is NSNumber || value is String) {
+                defaults.set(value, forKey: key)
+            }
+            defaults.set(stamp, forKey: lastAppliedKey)
+        }
+        board.items = []
+        return true
     }
 }
