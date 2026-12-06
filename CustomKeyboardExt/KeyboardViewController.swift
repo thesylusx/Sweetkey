@@ -38,6 +38,9 @@ final class KeyboardViewController: UIInputViewController {
     let clipboardHeight: CGFloat = 40
     let bottomInset: CGFloat = 4
 
+    /// শেষ বেছে নেওয়া ভাষা (true = বাংলা) কিবোর্ডের লোকাল স্টোরেজে এই কী-তে থাকে
+    static let languageKey = "sweetkey.lastLanguageIsBangla"
+
     // MARK: - State
 
     var settings = KeyboardSettings.snapshot()
@@ -45,7 +48,14 @@ final class KeyboardViewController: UIInputViewController {
     var page: Page = .letters
     var shiftState: ShiftState = .off
     var panel: Panel = .keys
-    var isBanglaMode = true
+    /// false হলে ইমেইল/URL ফিল্ডের জোর করা ইংরেজি মোড সেভ হয় না (ইউজারের পছন্দ অক্ষত থাকে)
+    var persistLanguage = true
+    var isBanglaMode = true {
+        didSet {
+            guard persistLanguage else { return }
+            KeyboardSettings.defaults.set(isBanglaMode, forKey: Self.languageKey)
+        }
+    }
     var currentBuffer = ""
     var context: KeyboardContextType = .standard
     var isDecimalPad = false
@@ -88,6 +98,10 @@ final class KeyboardViewController: UIInputViewController {
         learnedWords.load()
         AvroConverter.isLearnedWord = { [weak self] word in
             self?.learnedWords.contains(word) ?? false
+        }
+        // শেষ বেছে নেওয়া ভাষা ফিরিয়ে আনা (কী না থাকলে ডিফল্ট বাংলা)
+        if KeyboardSettings.defaults.object(forKey: Self.languageKey) != nil {
+            isBanglaMode = KeyboardSettings.defaults.bool(forKey: Self.languageKey)
         }
         setupUI()
         applyTheme()
@@ -250,6 +264,7 @@ final class KeyboardViewController: UIInputViewController {
         isDecimalPad = (proxy.keyboardType == .decimalPad)
 
         if !hasSetupContext || newContext != context {
+            let oldContext = context
             hasSetupContext = true
             context = newContext
             currentBuffer = ""
@@ -257,10 +272,18 @@ final class KeyboardViewController: UIInputViewController {
             case .numberOnly, .phoneNumber:
                 page = .dialPad
             case .email, .url:
+                // জোর করা ইংরেজি: ইউজারের সেভ করা পছন্দ বদলায় না
+                persistLanguage = false
                 isBanglaMode = false
+                persistLanguage = true
                 page = .letters
             default:
                 if page == .dialPad { page = .letters }
+                // ইমেইল/URL ফিল্ড থেকে সাধারণ ফিল্ডে ফিরলে সেভ করা ভাষা ফিরিয়ে আনা
+                if oldContext == .email || oldContext == .url,
+                   KeyboardSettings.defaults.object(forKey: Self.languageKey) != nil {
+                    isBanglaMode = KeyboardSettings.defaults.bool(forKey: Self.languageKey)
+                }
             }
             refreshSuggestions()
         }
