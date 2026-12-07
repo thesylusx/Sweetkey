@@ -129,6 +129,11 @@ final class KeyboardViewController: UIInputViewController {
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
         syncContext()
+        // English মোড: হোস্টের টেক্সট বদলের পর (documentContextBeforeInput তখন হালনাগাদ) সাজেশন রিফ্রেশ।
+        // শুধু টাইপের পরের async রিফ্রেশে প্রক্সি পুরোনো থাকলে সাজেশন আসত না। AI উত্তর/ত্রুটি বারে থাকলে মোছা হয় না।
+        if !isBanglaMode, panel == .keys, aiOutputs.isEmpty, nonInsertable.isEmpty {
+            refreshSuggestions()
+        }
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
