@@ -84,6 +84,13 @@ final class LearnedWordsManager {
         return !key.isEmpty && banglaWords[key] != nil
     }
 
+    /// English অটো-কারেক্ট: শব্দটি ইংরেজি শেখা-তালিকায় অন্তত ২ বার এসেছে কি না (একবারের ভুল টাইপ "শেখা" ধরা হয় না)
+    func containsEnglish(_ word: String) -> Bool {
+        let key = word.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !key.isEmpty else { return false }
+        return (englishWords[key] ?? 0) >= 2
+    }
+
     func suggestions(for prefix: String, language: BanglaPhoneticEngine.Language) -> [String] {
         let lower = prefix.lowercased()
         let dict = language == .bangla ? banglaWords : englishWords
