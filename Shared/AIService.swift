@@ -88,25 +88,36 @@ final class AIService {
             return
         }
 
-        URLSession.shared.dataTask(with: request) { data, response, error in
-            if let error = error {
-                completion(.failure(AIError.networkError(error.localizedDescription)))
-                return
-            }
-            guard let httpResponse = response as? HTTPURLResponse else {
-                completion(.failure(AIError.networkError("Invalid response")))
-                return
-            }
-            guard let data = data else {
-                completion(.failure(AIError.emptyResponse))
-                return
-            }
-            guard (200...299).contains(httpResponse.statusCode) else {
-                completion(.failure(AIError.serverError(httpResponse.statusCode, AIService.errorMessage(from: data))))
-                return
-            }
-            completion(AIService.parse(data))
-        }.resume()
+        let finalRequest = request
+
+        // সার্ভার ব্যস্ত (429/500/503 — যেমন "high demand") হলে সর্বোচ্চ ৩ বার আবার চেষ্টা: ১, ২, ৩ সেকেন্ড বিরতিতে
+        func attempt(_ remaining: Int) {
+            URLSession.shared.dataTask(with: finalRequest) { data, response, error in
+                if let error = error {
+                    completion(.failure(AIError.networkError(error.localizedDescription)))
+                    return
+                }
+                guard let httpResponse = response as? HTTPURLResponse else {
+                    completion(.failure(AIError.networkError("Invalid response")))
+                    return
+                }
+                guard let data = data else {
+                    completion(.failure(AIError.emptyResponse))
+                    return
+                }
+                guard (200...299).contains(httpResponse.statusCode) else {
+                    if remaining > 0, [429, 500, 503].contains(httpResponse.statusCode) {
+                        let delay = Double(4 - remaining)
+                        DispatchQueue.global().asyncAfter(deadline: .now() + delay) { attempt(remaining - 1) }
+                        return
+                    }
+                    completion(.failure(AIError.serverError(httpResponse.statusCode, AIService.errorMessage(from: data))))
+                    return
+                }
+                completion(AIService.parse(data))
+            }.resume()
+        }
+        attempt(3)
     }
 
     // MARK: - Parsing
