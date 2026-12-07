@@ -19,7 +19,7 @@ extension KeyboardViewController {
     }
 
     func insertAlternate(_ text: String) {
-        if isBanglaMode { commitBuffer() } else { finishEnglishWord() }
+        if isBanglaMode { commitBuffer() } else { finishEnglishWord(autoCorrect: false) }
         textDocumentProxy.insertText(text)
         afterTextChange()
     }
@@ -43,8 +43,15 @@ extension KeyboardViewController {
         }
     }
 
+    /// এই চিহ্নগুলোর আগে ইংরেজি অটো-কারেক্ট চলে না (didn't, well-known, ইমেইল/URL-এর অংশ)
+    private static let noAutoCorrectSymbols: Set<String> = ["'", "\u{2019}", "-", "@", "/", "_"]
+
     func handleSymbol(_ id: String) {
-        if isBanglaMode { commitBuffer() } else { finishEnglishWord() }
+        if isBanglaMode {
+            commitBuffer()
+        } else {
+            finishEnglishWord(autoCorrect: !KeyboardViewController.noAutoCorrectSymbols.contains(id))
+        }
         textDocumentProxy.insertText(id)
         afterTextChange()
     }
@@ -120,6 +127,11 @@ extension KeyboardViewController {
     }
 
     func performDelete(wholeWord: Bool) {
+        // English অটো-কারেক্টের ঠিক পরেই ব্যাকস্পেস: আগের বানান ফেরে (EnglishAssist.swift)
+        if !isBanglaMode && !wholeWord && undoEnglishAutoCorrect() {
+            afterTextChange()
+            return
+        }
         // বাফারে অক্ষর জমা থাকলে (এখনো টেক্সট বক্সে বসেনি) আগে বাফার থেকে মোছে
         if isBanglaMode && !currentBuffer.isEmpty {
             if wholeWord {
@@ -227,7 +239,9 @@ extension KeyboardViewController {
         return String(chars.reversed())
     }
 
-    func finishEnglishWord() {
+    /// English শব্দ শেষ: (ঐচ্ছিক) নিরাপদ অটো-কারেক্ট, নইলে শব্দটি শেখা-তালিকায়। অটো-কারেক্ট `autoCorrectEnglishWord`-এ (EnglishAssist.swift)।
+    func finishEnglishWord(autoCorrect: Bool = true) {
+        if autoCorrect, autoCorrectEnglishWord() { return }
         let prefix = currentEnglishPrefix()
         if prefix.count > 1 {
             learnedWords.record(word: prefix, language: .english)
