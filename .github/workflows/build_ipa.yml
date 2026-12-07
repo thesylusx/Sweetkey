@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     name: Build Sweetkey IPA
@@ -61,3 +64,14 @@ jobs:
           name: Sweetkey-Unsigned-IPA
           path: ${{ runner.temp }}/Sweetkey.ipa
           retention-days: 30
+
+      # এই অংশটি নতুন যোগ করা হয়েছে
+      - name: Upload to Release
+        uses: softprops/action-gh-release@v1
+        with:
+          tag_name: latest-ipa
+          name: Latest Sweetkey IPA
+          files: ${{ runner.temp }}/Sweetkey.ipa
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
