@@ -25,7 +25,38 @@ final class AIService {
         }
     }
 
+    /// AI অ্যাকশন: ইংরেজি অনুবাদ, অথবা একই ভাষায় ভাষা/ব্যাকরণ ঠিক (Polish)
+    enum Mode {
+        case translateToEnglish
+        case polish
+    }
+
+    /// আগের API (Polish-এর সমতুল্য) — পুরোনো ডাকার জায়গার জন্য রাখা
     func rewrite(text: String, completion: @escaping (Result<String, Error>) -> Void) {
+        process(text: text, mode: .polish, completion: completion)
+    }
+
+    func process(text: String, mode: Mode, completion: @escaping (Result<String, Error>) -> Void) {
+        let source = String(text.suffix(4000))
+        let prompt: String
+        switch mode {
+        case .translateToEnglish:
+            prompt = """
+            Translate the following text into natural, fluent English. The text may be Bangla in Bengali script, Bangla written in English letters (phonetic/Banglish), English, or a mix. Keep the meaning, tone and any names. If it is already English, just fix it lightly. Return ONLY the English text without any explanation, quotes, or markdown.
+
+            Text: \(source)
+            """
+        case .polish:
+            prompt = """
+            Polish the following text: fix spelling, grammar and awkward phrasing while keeping the same language, meaning and tone. If it is Bangla, return clean, natural Bangla in Bengali script. If it is Bangla written in English letters (phonetic form), convert it to proper Bangla. If it is English, return corrected, natural English. Return ONLY the corrected text without any explanation, quotes, or markdown.
+
+            Text: \(source)
+            """
+        }
+        send(prompt: prompt, completion: completion)
+    }
+
+    private func send(prompt: String, completion: @escaping (Result<String, Error>) -> Void) {
         let apiKey = KeyboardSettings.geminiAPIKey
         guard !apiKey.isEmpty else {
             completion(.failure(AIError.missingAPIKey))
@@ -38,13 +69,6 @@ final class AIService {
             completion(.failure(AIError.invalidURL))
             return
         }
-
-        let source = String(text.suffix(4000))
-        let prompt = """
-        Rewrite the following text correctly. If it is Bangla written in English letters (phonetic form), convert it to proper Bangla. If it has spelling or grammar mistakes, fix them. Return ONLY the corrected text without any explanation, quotes, or markdown.
-
-        Text: \(source)
-        """
 
         let body: [String: Any] = [
             "contents": [["parts": [["text": prompt]]]],
