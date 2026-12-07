@@ -1,6 +1,6 @@
 # Sweetkey — PROJECT_STATUS (পরের সেশনে সবার আগে এই ছোট ফাইল পড়ুন)
 
-শেষ আপডেট: ৬ ডিসেম্বর ২০২৬। পুরোনো ইতিহাস: `PROJECT_NOTES.md` (২২ নং এন্ট্রি পর্যন্ত, বড়, পুরোটা পড়া যায় না) ও `CHANGELOG.md` (৪ ডিসেম্বর পর্যন্ত) — দরকার হলে পড়ুন। **ফাইলের সাথে কোড না মিললে কোডই সত্য।**
+শেষ আপডেট: ৭ ডিসেম্বর ২০২৬। পুরোনো ইতিহাস: `PROJECT_NOTES.md` (২২ নং এন্ট্রি পর্যন্ত, বড়, পুরোটা পড়া যায় না) ও `CHANGELOG.md` (৪ ডিসেম্বর পর্যন্ত) — দরকার হলে পড়ুন। **ফাইলের সাথে কোড না মিললে কোডই সত্য।**
 
 ## কাজের নিয়ম (ইউজারের নির্দেশ)
 
@@ -29,10 +29,23 @@
 - **বাংলা অঙ্ক (`BanglaDigits`):** বাংলা মোডে নাম্বার রো/১২৩ পেজে ০–৯ (লং-প্রেসে 1–0); নাম্বার রো বন্ধ থাকলে q–p লং-প্রেসও বাংলা অঙ্ক; ডায়াল-প্যাড সবসময় ইংরেজি। প্যানেলে টগল (ডিফল্ট চালু)।
 - **থিম:** `KeyboardTheme.all` = ১০টি প্রিসেট (Dark, Light, Neon Glow, Neon Cyan, Midnight Blue, AMOLED, Pink, Material Blue, Forest, Sunset) + `custom()`; প্যানেলে `ThemeChipPicker` (আড়াআড়ি স্ক্রল চিপ, সব ১০টি)। `KeyStyle` (বর্ডার/গ্লো/গ্লাস) স্লাইডার `KeyStyleControls`-এ।
 - **শিফট:** বাংলায় অটো-শিফট নয়, caps-lock বন্ধ; হাতে একবার চাপা Shift (ট ঠ ড ঢ ণ ষ)। গ্লাস ব্যাকগ্রাউন্ড (`blurView`)।
+- **ভাষা মনে রাখা:** `isBanglaMode`-এর `didSet` কিবোর্ড-লোকাল `KeyboardSettings.defaults`-এ কী `sweetkey.lastLanguageIsBangla` লেখে; `viewDidLoad`-এ ফেরত আসে। ইমেইল/URL-এ জোর করা ইংরেজি সেভ হয় না (`persistLanguage = false`); সাধারণ ফিল্ডে ফিরলে সেভ করা ভাষা ফেরে।
 
 ## সম্পন্ন Step (সংক্ষিপ্ত)
 
 সব থিম/সেটিংস/প্যানেল/ইমোজি/GIF/স্টিকার/ভয়েস; Avro + যুক্তাক্ষর; বড় শব্দতালিকা; গ্লাস; **Step 6** পরের-শব্দ পূর্বাভাস (verified); **Step 9** শেখা ম্যাপিং (`tyap`→ট্যাপ; `LearnedBanglishStore` UserDefaults কী `sweetkey.learnedBanglish`; ডিভাইসে verified)।
+
+**রোডম্যাপ Step 1 — ভাষা persistence (৭ ডিসেম্বর ২০২৬, verified ডিভাইসে):** commit `aeb4123`; ফাইল `CustomKeyboardExt/KeyboardViewController.swift` শুধু। English রেখে কিবোর্ড বন্ধ-খুললে English থাকে; ইমেইল/URL ফিল্ডের পরও ভাষা ঠিক।
+
+## রোডম্যাপ (৭ ধাপ; একবারে একটি)
+
+1. ✅ ভাষা persistence
+2. 🔄 **Bangla accuracy (চলমান)** — সাজেশনে একাধিক ভালো candidate; `tyap`→ট্যাপ ও `karekT`→কারেক্ট ধরনের কেস; ভুল বানান অটো-ঠিক
+3. English স্মার্ট মোড (`UITextChecker` + English bigram)
+4. AI অ্যাকশন (Gemini): Translate to English, Polish/Fix Grammar
+5. ভয়েস টাইপিং (সম্ভবত host app + Gemini transcription; আগে বর্তমান কোড দেখে সিদ্ধান্ত)
+6. Settings sync (App Group অসম্ভব → কিবোর্ডের ভেতরেই settings, বা Cloudflare Worker)
+7. UI/toolbar redesign + emoji panel + GIF/AI বাটন সক্রিয়
 
 ## সর্বশেষ Step
 
@@ -43,6 +56,6 @@
 
 1. Step 10/11-এর build + ডিভাইস যাচাই (উপরের তালিকা)।
 2. Custom থিমের রং বাছাইয়ের UI (`KeyboardSettings.custom*Hex` আছে; `SettingsPanel`-এ দেখা যায়নি — `KeyStyleControls` পড়া হয়নি)।
-3. বড় অভিধান থেকে ফাজি/`TightFuzzy` (এখন শুধু ছোট `table`; প্রতি কিস্ট্রোকে সব ঘোরালে ধীর হবে)।
+3. বড় অভিধান থেকে ফাজি/`TightFuzzy` (এখন শুধু ছোট `table`; প্রতি কিস্ট্রোকে সব ঘোরালে ধীর হবে) — রোডম্যাপ Step 2-এর অংশ।
 4. `BanglaPhoneticEngine.swift` (~২৭ KB) ভাগ + `knownWord(for:)`।
 5. ব্যাকলগ (ইউজার বাছবেন): সাজেশনে ইমোজি, Avro বিশেষ চিহ্ন লং-প্রেস, লাইভ কমপোজিং, Probhat/Jatiyo লেআউট, স্নিপেট/শর্টকাট, AI মোড, সেটিংস ব্যাকআপ, এক-হাত মোড।
