@@ -213,35 +213,9 @@ extension KeyboardViewController: KeyboardToolbarDelegate {
         updateHeight()
     }
 
+    /// AI: সাজেশন বারে দুটো অপশন (English অনুবাদ / Polish) — AIActions.swift
     func toolbarDidTapAI() {
-        let source: String
-        if !currentBuffer.isEmpty {
-            source = currentBuffer
-        } else {
-            source = textDocumentProxy.documentContextBeforeInput ?? ""
-        }
-        guard !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-
-        if panel != .keys { showPanel(.keys) }
-        suggestionBar.showLoading()
-
-        aiService.rewrite(text: source) { [weak self] result in
-            DispatchQueue.main.async {
-                guard let self = self else { return }
-                self.suggestionBar.hideLoading()
-                switch result {
-                case .success(let output):
-                    self.aiOutputs = [output]
-                    self.suggestionBar.update(suggestions: [output])
-                    HapticManager.shared.success()
-                case .failure(let error):
-                    let message = "⚠️ AI: \(error.localizedDescription)"
-                    self.nonInsertable = [message]
-                    self.suggestionBar.update(suggestions: [message])
-                    HapticManager.shared.error()
-                }
-            }
-        }
+        showAIActions()
     }
 
     /// ⚙️ — অ্যাপ নয়, কিবোর্ডের ভেতরেই সেটিংস প্যানেল খোলে/বন্ধ করে
@@ -296,6 +270,9 @@ extension KeyboardViewController: SettingsPanelDelegate {
 extension KeyboardViewController: SuggestionBarDelegate {
 
     func suggestionBarDidSelect(_ suggestion: String) {
+        // AI অপশন (English অনুবাদ / Polish) আগে — এগুলো nonInsertable-এও থাকে
+        if handleAIActionSelection(suggestion) { return }
+
         if nonInsertable.contains(suggestion) {
             nonInsertable.removeAll()
             refreshSuggestions()
