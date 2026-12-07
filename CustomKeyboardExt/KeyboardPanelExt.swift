@@ -31,7 +31,9 @@ extension KeyboardViewController {
                 suggestionBar.clear()
                 return
             }
+            // টাইপ করা শব্দ + iOS UITextChecker-এর সম্পূর্ণ/সংশোধন (EnglishAssist.swift) + ইউজারের শেখা শব্দ
             var list: [String] = [prefix]
+            list += englishSuggestions(for: prefix)
             list += learnedWords.suggestions(for: prefix, language: .english)
             suggestionBar.update(suggestions: unique(list, limit: 4))
         }
