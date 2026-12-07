@@ -80,7 +80,7 @@ final class EnglishAssist {
 
 extension KeyboardViewController {
 
-    /// English মোডের সাজেশন (বানান ঠিক হলে শব্দ-সম্পূর্ণ; ভুল হলে শব্দ-সম্পূর্ণ + সংশোধন)।
+    /// English মোডের সাজেশন (বানান ঠিক হলে শব্দ-সম্পূর্ণ; ভুল হলে সংশোধন-প্রস্তাব আগে, তারপর শব্দ-সম্পূর্ণ)।
     /// ইমেইল/URL/নাম্বার ফিল্ডে খালি (সেখানে বানান-সাজেশন বিরক্তিকর)।
     func englishSuggestions(for prefix: String) -> [String] {
         guard context == .standard else { return [] }
@@ -88,8 +88,9 @@ extension KeyboardViewController {
         let lowered = prefix.lowercased()
         var result: [String]
         if assist.isMisspelled(lowered) {
-            result = assist.completions(for: lowered, limit: 2)
-            for item in assist.corrections(for: lowered, limit: 3) where !result.contains(item) {
+            // ভুল বানানে সংশোধন আগে (helo → hello), নইলে অদ্ভুত completion (helots) আগে চলে আসে
+            result = assist.corrections(for: lowered, limit: 3)
+            for item in assist.completions(for: lowered, limit: 2) where !result.contains(item) {
                 result.append(item)
             }
         } else {
