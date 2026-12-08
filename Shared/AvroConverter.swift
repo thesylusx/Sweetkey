@@ -198,7 +198,8 @@ enum LearnedBanglishStore {
 /// ক) ইউজারের শেখানো ম্যাপিং (`LearnedBanglishStore`) — সবার আগে
 /// ০) অভিধান-অগ্রাধিকার: শুধু প্রথম অক্ষর বড় হাতের হলে (যেমন `Tumi`) অভিধানের শব্দ জেতে — `Tumi` = `তুমি`; `টুমি` চাইলে সাজেশন বার থেকে বাছুন
 /// ১) Banglish অভিধান (default → ডিফল্ট) + `loanExtras` (auto → অটো, mobile → মোবাইল)
-/// ২) Avro ইঞ্জিন (+ অবৈধ যুক্তাক্ষর ঠিক) — **এটাই চূড়ান্ত ফল; স্পেসে আর কিছু বদলানো হয় না**
+/// ২) Avro ইঞ্জিন (+ অবৈধ যুক্তাক্ষর ঠিক) — **এটাই চূড়ান্ত ফল**, শুধু অটো-কারেক্ট চালু থাকলে (৩) প্রযোজ্য
+/// ৩) (অটো-কারেক্ট চালু + standard context) ভুল বানান সংশোধন: প্রথমে `DictionaryLoader` (শুদ্ধ-বানান তালিকা), না হলে কঙ্কাল-ইনডেক্স (`BanglishSkeletonIndex`, Step 2.3)
 /// স্বয়ংক্রিয় সংশোধন (`autoCorrectEnabled`) ডিফল্টে **বন্ধ**। শুদ্ধ বানান সাজেশন বারে আসে (`dictionarySuggestions`); ইউজার ট্যাপ করলে বসে।
 final class AvroConverter {
 
@@ -273,9 +274,10 @@ final class AvroConverter {
         // ২) Avro ফোনেটিক ইঞ্জিন
         let converted = BanglaConjunctRules.fix(engine.convert(raw, language: .bangla))
 
-        // ঐচ্ছিক (ডিফল্ট বন্ধ) সংশোধন
-        if autoCorrect, let corrected = autoCorrected(raw: raw, converted: converted) {
-            return corrected
+        // ঐচ্ছিক (ডিফল্ট বন্ধ) সংশোধন: আগে শুদ্ধ-বানান তালিকা, তারপর কঙ্কাল-ইনডেক্স
+        if autoCorrect {
+            if let corrected = autoCorrected(raw: raw, converted: converted) { return corrected }
+            if let corrected = skeletonCorrected(raw: raw, converted: converted) { return corrected }
         }
         return converted
     }
@@ -313,6 +315,26 @@ final class AvroConverter {
         if AvroConverter.isLearnedWord(converted) { return nil }
 
         return DictionaryLoader.shared.getBestAutoCorrection(for: converted)
+    }
+
+    /// Step 2.3: ভুল/এলোমেলো Banglish বানান (karekt/karkt/kartekt → কারেক্ট) — `BanglishSkeletonIndex` দিয়ে।
+    /// `autoCorrected`-এর সব সুরক্ষা একই: ≥৪ ইংরেজি অক্ষর, মাঝখানে ইচ্ছাকৃত বড় হাতের অক্ষর নেই (paTa), Avro-র ফল ইঞ্জিন/শব্দতালিকার চেনা শব্দ নয়,
+    /// learned word নয়। তার ওপর কড়া শর্ত: সেরা প্রার্থীর স্কোর < ০.৪৫ **এবং** দ্বিতীয়টির চেয়ে কমপক্ষে ০.৩ এগিয়ে (দ্ব্যর্থক হলে কিছু বদলায় না)।
+    /// ইনডেক্স তখনও তৈরি না হলে (প্রথম শব্দ) প্রথম ডাকে অল্প অপেক্ষা হতে পারে; `refreshSuggestions` আগেভাগে তৈরি শুরু করে রাখে।
+    private func skeletonCorrected(raw: String, converted: String) -> String? {
+        let letters = Array(raw)
+        guard letters.count >= 4, letters.allSatisfy({ $0.isASCII && $0.isLetter }) else { return nil }
+        guard onlyFirstLetterCapital(raw) else { return nil }
+        guard containsBangla(converted) else { return nil }
+
+        if isEngineDictionaryWord(raw) { return nil }
+        if DictionaryLoader.shared.contains(converted) { return nil }
+        if AvroConverter.isLearnedWord(converted) { return nil }
+
+        let found = BanglishSkeletonIndex.ranked(for: raw, limit: 2)
+        guard let best = found.first, best.score < 0.45 else { return nil }
+        if found.count > 1, found[1].score - best.score < 0.3 { return nil }
+        return best.word
     }
 
     /// `Tumi`-র মতো শব্দে অভিধানের ফল (তুমি) প্রধান; ফোনেটিক বিকল্প (টুমি) সাজেশন বারে দেখানোর জন্য
