@@ -45,6 +45,7 @@
 - **থিম:** `KeyboardTheme.all` = ১০টি প্রিসেট + `custom()`; `ThemeChipPicker`; `KeyStyle` স্লাইডার `KeyStyleControls`-এ।
 - **শিফট:** বাংলায় অটো-শিফট নয়, caps-lock বন্ধ; হাতে একবার চাপা Shift (ট ঠ ড ঢ ণ ষ)। গ্লাস ব্যাকগ্রাউন্ড (`blurView`)।
 - **ভাষা মনে রাখা:** `isBanglaMode`-এর `didSet` `KeyboardSettings.defaults`-এ কী `sweetkey.lastLanguageIsBangla` লেখে; `viewDidLoad`-এ ফেরে। ইমেইল/URL-এ জোর করা ইংরেজি সেভ হয় না।
+- **⚙️ সেটিংস ডায়াগনস্টিক (`SettingsPanel.updateDiagnostics`, `2de9b87`, `[pending device test]`):** নিচের লেখায় এখন তিন লাইন — শব্দতালিকা অবস্থা, বাকি মেমোরি, **"ভার্সন X (build N)"** (`Bundle.main.infoDictionary`-এর `CFBundleShortVersionString`/`CFBundleVersion`)। ইনস্টল করা IPA কোন CI রানের, সেটা ফোনে দেখে মেলানো যায়।
 
 ## সম্পন্ন Step (সংক্ষিপ্ত)
 
@@ -58,7 +59,7 @@
   - 🔄 **2.2** সাজেশন বারে সংযোগ (`1cddb73`, `CustomKeyboardExt/KeyboardPanelExt.swift`) — **[pending device test]**।
   - 🔄 **2.3** অটো-কারেক্টে কঙ্কাল-সংশোধন (`2047ef3`, `Shared/AvroConverter.swift`) — **[pending device test]**; **এটা ঝুঁকিপূর্ণ — ইউজারকে সংক্ষিপ্ত টেস্ট চেকলিস্ট দেওয়া হয়েছে (২.২ + ২.৩ একসাথে)**।
   - 🔄 **2.4** সাজেশন বারের প্রথম স্লটে স্পেস-কমিটের (সংশোধিত) শব্দ (`dcac824`, `CustomKeyboardExt/KeyboardPanelExt.swift`) — **[pending device test]**; কম-ঝুঁকির ছোট পরিবর্তন।
-  - ⏭ **পরের (ডিভাইস টেস্টের ফল দেখে):** (ক) অটো-কারেক্ট ডিফল্ট চালু করা হবে কি না (ইউজারের সিদ্ধান্ত, ঝুঁকি দেখে প্রস্তাব); (খ) থ্রেশহোল্ড (০.৪৫ / ০.৩) টিউন; (গ) ভুল সংশোধনের পর ব্যাকস্পেসে মূল Avro-ফল ফেরানো (English-এর মতো undo)। **২.২ + ২.৩ + ২.৪ এখন জমেছে (৩টি) → পরের ধাপে ইউজারকে একসাথে টেস্ট চেকলিস্ট দেওয়ার সময়।**
+  - ⏭ **পরের (ডিভাইস টেস্টের ফল দেখে):** (ক) অটো-কারেক্ট ডিফল্ট চালু করা হবে কি না (ইউজারের সিদ্ধান্ত, ঝুঁকি দেখে প্রস্তাব); (খ) থ্রেশহোল্ড (০.৪৫ / ০.৩) টিউন; (গ) ভুল সংশোধনের পর ব্যাকস্পেসে মূল Avro-ফল ফেরানো (English-এর মতো undo)। **২.২ + ২.৩ + ২.৪ + ভার্সন লেবেল + CI পরিবর্তন জমেছে → ইউজার এখন একসাথে বিল্ড চালিয়ে টেস্ট করবেন।**
 - ✅ **Step 3 — English smart mode** (বাকি: English next-word, bigram ডেটা লাগবে)।
 - ✅ **Step 4 — AI অ্যাকশন** (ডিভাইসে পাস, ৮ ডিসেম্বর)।
 
@@ -70,11 +71,10 @@
 
 ## বাকি (PENDING)
 
-00. **[pending device test] CI ম্যানুয়াল-ট্রিগার + অটো বিল্ড নম্বর (৮ ডিসেম্বর ২০২৬, commits `3af1cbc`, `b8f20b3`):** `.github/workflows/build_ipa.yml` থেকে `on: push` সরানো হয়েছে, শুধু `workflow_dispatch` আছে। `xcodebuild archive`-এ `CURRENT_PROJECT_VERSION="$BUILD_NUMBER"` (`BUILD_NUMBER = github.run_number`) পাঠানো হয়। `b8f20b3`-এ যোগ: (১) নতুন ধাপ **"Verify Version Numbers"** (Package IPA-র পর) — IPA-র ভেতর অ্যাপ ও `PlugIns/CustomKeyboardExt.appex`-এর `CFBundleShortVersionString`/`CFBundleVersion` PlistBuddy দিয়ে পড়ে, অমিল হলে বা build ≠ run_number হলে রান ব্যর্থ করে, আর Run Summary-তে Version/Build/Commit দেখায়; (২) Release-এর নাম `Latest Sweetkey IPA (build N)` ও body-তে `Build #N · commit <sha>`; tag (`latest-ipa`) ও ফাইলের নাম (`Sweetkey.ipa`) অপরিবর্তিত, তাই LCSign URL একই থাকে। `project.yml`/Info.plist/`.swift` বদলানো হয়নি; বাকি সব ধাপ আগের মতো। যাচাই বাকি: (ক) Run workflow বাটন আসে ও push-এ বিল্ড চলে না, (খ) রান সবুজ — **লাল হলে প্রথম সন্দেহ "Verify Version Numbers" (appex পাথ/নাম); error log দিন**, (গ) Run Summary ও Release-এ build নম্বর দেখা যায়, LCSign-এ build নম্বর পরের রানে বাড়ে, (ঘ) কিবোর্ড এক্সটেনশন ইনস্টল/সাইনে সমস্যা নেই। (CI মিনিট নিয়ম উপরে "কাজের নিয়ম"-এ।)
+00. **[pending device test] CI ম্যানুয়াল-ট্রিগার + অটো বিল্ড নম্বর (৮ ডিসেম্বর ২০২৬, commits `3af1cbc`, `b8f20b3`):** `.github/workflows/build_ipa.yml` থেকে `on: push` সরানো হয়েছে, শুধু `workflow_dispatch` আছে। `xcodebuild archive`-এ `CURRENT_PROJECT_VERSION="$BUILD_NUMBER"` (`BUILD_NUMBER = github.run_number`) পাঠানো হয়। `b8f20b3`-এ যোগ: (১) নতুন ধাপ **"Verify Version Numbers"** (Package IPA-র পর) — IPA-র ভেতর অ্যাপ ও `PlugIns/CustomKeyboardExt.appex`-এর `CFBundleShortVersionString`/`CFBundleVersion` PlistBuddy দিয়ে পড়ে, অমিল হলে বা build ≠ run_number হলে রান ব্যর্থ করে, আর Run Summary-তে Version/Build/Commit দেখায়; (২) Release-এর নাম `Latest Sweetkey IPA (build N)` ও body-তে `Build #N · commit <sha>`; tag (`latest-ipa`) ও ফাইলের নাম (`Sweetkey.ipa`) অপরিবর্তিত, তাই LCSign URL একই থাকে। `project.yml`/Info.plist বদলানো হয়নি; বাকি সব ধাপ আগের মতো। যাচাই বাকি: (ক) Run workflow বাটন আসে ও push-এ বিল্ড চলে না, (খ) রান সবুজ — **লাল হলে প্রথম সন্দেহ "Verify Version Numbers" (appex পাথ/নাম); error log দিন**, (গ) Run Summary ও Release-এ build নম্বর দেখা যায়, LCSign-এ build নম্বর পরের রানে বাড়ে, (ঘ) কিবোর্ড এক্সটেনশন ইনস্টল/সাইনে সমস্যা নেই, (ঙ) ⚙️ প্যানেলের নিচে "ভার্সন 1.0.0 (build N)" দেখা যায় ও N = ওই রানের নম্বর।
 0. **[pending device test] IPA → Public রিলিজ রিপো (৮ ডিসেম্বর ২০২৬, commit `0ac6078`):** `.github/workflows/build_ipa.yml`-এর শেষ ধাপ বদলে বিল্ড হওয়া `Sweetkey.ipa` এখন `thesylusx/Sweetkey-ipa`-এর `latest-ipa` Release-এ আপলোড হয় (`softprops/action-gh-release@v2`, `token: secrets.RELEASE_REPO_TOKEN`, `overwrite_files: true`); মূল রিপো Private থাকে। বিদ্যমান build step অপরিবর্তিত। যাচাই বাকি: (ক) `Sweetkey-ipa` Public রিপোতে অন্তত একটি commit আছে কি, (খ) `RELEASE_REPO_TOKEN` secret মূল রিপোতে সেট ও Sweetkey-ipa-তে Contents: write অনুমতি আছে কি, (গ) Actions সবুজ হয়ে Release-এ `.ipa` আসে কি, (ঘ) LCSign-এ Release asset URL থেকে 404 ছাড়া নামে কি।
 1. Step 2 নতুন দিক (উপরে; ২.২, ২.৩, ২.৪ ডিভাইস টেস্টের অপেক্ষায়)।
 2. English next-word (ছোট bigram ফাইল), AI-ফল replace-মোড (বাংলা `deleteBackward` আচরণ যাচাই করে)।
 3. Custom থিমের রং বাছাইয়ের UI (`KeyboardSettings.custom*Hex` আছে)।
 4. `BanglaPhoneticEngine.swift` (~২৭ KB) ভাগ + `knownWord(for:)`।
 5. ব্যাকলগ (ইউজার বাছবেন): সাজেশনে ইমোজি, Avro বিশেষ চিহ্ন লং-প্রেস, লাইভ কমপোজিং, Probhat/Jatiyo লেআউট, স্নিপেট/শর্টকাট, সেটিংস ব্যাকআপ, এক-হাত মোড।
-6. (ঐচ্ছিক, ভার্সন-সম্পর্কিত) কিবোর্ডের ⚙️ SettingsPanel-এর নিচে "Version X (build N)" লেবেল (`Bundle.main.infoDictionary` থেকে) — ডিভাইসে কোন বিল্ড ইনস্টল আছে নিশ্চিত করতে; `SettingsPanel.swift` পড়ে করতে হবে, এখনো করা হয়নি।
