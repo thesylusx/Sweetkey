@@ -33,8 +33,8 @@
 
 ## বর্তমান আচরণ (সত্যের উৎস)
 
-- **শব্দ রূপান্তর (`AvroConverter.convert`) ক্রম:** শেখা ম্যাপিং (`LearnedBanglishStore`, tyap→ট্যাপ) → `Tumi`-ধরনের অগ্রাধিকার → `BanglishDictionary.lookup` (হাতে-লেখা `table`, তারপর `banglish_dict.txt`) → `loanExtras` → Avro ইঞ্জিন + যুক্তাক্ষর নিয়ম। স্পেসে অটো-কারেক্ট বন্ধ (প্যানেলে টগল)।
-- **সাজেশন বার (বাংলা):** প্রথম = কনভার্ট ফল; তারপর `dictionarySuggestions` (Banglish প্রিফিক্স, `TightFuzzy`, `DictionaryLoader.phoneticSuggestions` (সমধ্বনি-ক্লাসে কম খরচ; **ক্রম: frequency আগে, তারপর খরচ**), `completions`) + শেখা শব্দ। সাজেশনে ট্যাপ: `commitSuggestion` ম্যাপিং শেখে ও বসায়। বাফার খালি হলে পরের-শব্দ পূর্বাভাস (`bn_bigrams.txt`)। **২.২ (`1cddb73`, `[pending device test]`):** `KeyboardPanelExt.refreshSkeletonSuggestions` ব্যাকগ্রাউন্ডে `BanglishSkeletonIndex.ranked` ডাকে (বাফার ≥২ অক্ষর, কীবোর্ড প্যানেল খোলা); ফল ফিরলে সেরা (স্কোর < ০.৫) ২য় জায়গায় ওঠে, বাকি কঙ্কাল-ফল Banglish-প্রিফিক্স সাজেশনের পরে; প্রথমে বার আগের মতোই দেখায়, ফল এলে আবার সাজে। বাফার বদলে গেলে বাতিল। `preload()` `refreshSuggestions`-এর প্রথম ডাকে। **স্পেসে কী বসে (`convertWord`) বদলায়নি — সেটা ২.৩।**
+- **শব্দ রূপান্তর (`AvroConverter.convert`) ক্রম:** শেখা ম্যাপিং (`LearnedBanglishStore`, tyap→ট্যাপ) → `Tumi`-ধরনের অগ্রাধিকার → `BanglishDictionary.lookup` (হাতে-লেখা `table`, তারপর `banglish_dict.txt`) → `loanExtras` → Avro ইঞ্জিন + যুক্তাক্ষর নিয়ম। স্পেসে অটো-কারেক্ট বন্ধ (প্যানেলে টগল)। **২.৩ (`2047ef3`, `[pending device test]`):** অটো-কারেক্ট টগল চালু + standard context হলে Avro-র ফলের পর প্রথমে আগের `autoCorrected` (DictionaryLoader), না মিললে নতুন `skeletonCorrected` → `BanglishSkeletonIndex.ranked(limit 2)`; শর্ত: ≥৪ ইংরেজি অক্ষর, মাঝখানে ইচ্ছাকৃত বড় হাতের অক্ষর নেই, Avro-ফল ইঞ্জিন/শব্দতালিকা/learned-এর চেনা শব্দ নয়, সেরার স্কোর < ০.৪৫ এবং দ্বিতীয়ের চেয়ে ≥ ০.৩ এগিয়ে। ভয়েস (`convertText`) অপরিবর্তিত (autoCorrect false)।
+- **সাজেশন বার (বাংলা):** প্রথম = কনভার্ট ফল (`convertWord`, standard-context ছাড়া, তাই **অটো-কারেক্ট-ফল প্রথম স্লটে দেখায় না**); তারপর `dictionarySuggestions` (Banglish প্রিফিক্স, `TightFuzzy`, `DictionaryLoader.phoneticSuggestions` (সমধ্বনি-ক্লাসে কম খরচ; **ক্রম: frequency আগে, তারপর খরচ**), `completions`) + শেখা শব্দ। সাজেশনে ট্যাপ: `commitSuggestion` ম্যাপিং শেখে ও বসায়। বাফার খালি হলে পরের-শব্দ পূর্বাভাস (`bn_bigrams.txt`)। **২.২ (`1cddb73`, `[pending device test]`):** `KeyboardPanelExt.refreshSkeletonSuggestions` ব্যাকগ্রাউন্ডে `BanglishSkeletonIndex.ranked` ডাকে (বাফার ≥২ অক্ষর, কীবোর্ড প্যানেল খোলা); ফল ফিরলে সেরা (স্কোর < ০.৫) ২য় জায়গায় ওঠে, বাকি কঙ্কাল-ফল Banglish-প্রিফিক্স সাজেশনের পরে; প্রথমে বার আগের মতোই দেখায়, ফল এলে আবার সাজে। বাফার বদলে গেলে বাতিল। `preload()` `refreshSuggestions`-এর প্রথম ডাকে।
 - **`BanglishSkeletonIndex` (Step 2.1, commit `7b904fe`, build সবুজ):** `ranked(for:limit:)` / `suggestions(for:limit:)` / `preload()`। `banglish_dict.txt` mmap করে প্রতি লাইনের (কঙ্কাল-hash, অফসেট, freq) ১৬ বাইট জোড়া + delete-index (hash→গ্রুপ); প্রার্থী = কঙ্কাল-দূরত্ব ≤ ১; র‍্যাংক = স্বরসহ ওজনযুক্ত দূরত্ব − ০.৩·log10(১+freq); বাংলা শব্দ আসে `BanglishDictionary.lookup` দিয়ে। কঙ্কাল ≥২ অক্ষর দরকার। মেমোরি আনুমানিক ৫–৬MB (ডিভাইসে মাপা বাকি)।
 - **সাজেশন বার (English, Step 3):** টাইপ করা শব্দ + `EnglishAssist` (iOS `UITextChecker`, `en_US`: completions/guesses) + শেখা English শব্দ; শুধু `context == .standard`-এ। `textDidChange`-এও রিফ্রেশ হয়।
 - **English অটো-কারেক্ট:** `finishEnglishWord(autoCorrect:)` → `autoCorrectEnglishWord()`; চালু শুধু ⚙️ অটো-কারেক্ট টগল (`AvroConverter.autoCorrectEnabled`, বাংলার সাথে একই টগল, ডিফল্ট বন্ধ) + সাধারণ ফিল্ডে। ছোঁয় না: <৩ অক্ষর, `' - @ / _` চিহ্নের আগে, নাম/সব-বড়-হাতের, English শেখা শব্দ (গণনা ≥২)। ঠিক পরে ব্যাকস্পেস = আগের বানান ফেরে + শেখা (`undoEnglishAutoCorrect`)।
@@ -53,8 +53,9 @@
 - ✅ **Step 1 — ভাষা persistence** (`aeb4123`)।
 - 🔄 **Step 2 — Bangla accuracy (কঙ্কাল-ইনডেক্স পথ):**
   - ✅ **2.1** `Shared/BanglishSkeletonIndex.swift` (`7b904fe`), build সবুজ।
-  - 🔄 **2.2** সাজেশন বারে সংযোগ (`1cddb73`, `CustomKeyboardExt/KeyboardPanelExt.swift`) — **[pending device test]**; build সবুজ কি না ইউজার জানাননি।
-  - ⏭ **2.3 (পরের, ঝুঁকিপূর্ণ):** অটো-কারেক্ট/স্পেসে ব্যবহার কড়া নিয়মে (আগের ১০× freq-ব্যবধান), Avro শেষ fallback। এটা করলে ২.২ সহ **সংক্ষিপ্ত টেস্ট চেকলিস্ট** দেওয়া।
+  - 🔄 **2.2** সাজেশন বারে সংযোগ (`1cddb73`, `CustomKeyboardExt/KeyboardPanelExt.swift`) — **[pending device test]**।
+  - 🔄 **2.3** অটো-কারেক্টে কঙ্কাল-সংশোধন (`2047ef3`, `Shared/AvroConverter.swift`) — **[pending device test]**; **এটা ঝুঁকিপূর্ণ — ইউজারকে সংক্ষিপ্ত টেস্ট চেকলিস্ট দেওয়া হয়েছে (২.২ + ২.৩ একসাথে)**। ২.২/২.৩-এর build সবুজ কি না ইউজার জানাননি।
+  - ⏭ **পরের (ডিভাইস টেস্টের ফল দেখে):** (ক) অটো-কারেক্ট চালু থাকলে সাজেশন বারের প্রথম স্লটেও সংশোধিত শব্দ দেখানো (এখন প্রথম স্লট = Avro-র ফল, স্পেসে সংশোধিত বসে — অসঙ্গতি); (খ) অটো-কারেক্ট ডিফল্ট চালু করা হবে কি না (ইউজারের সিদ্ধান্ত, ঝুঁকি দেখে প্রস্তাব); (গ) থ্রেশহোল্ড (০.৪৫ / ০.৩) টিউন; (ঘ) ভুল সংশোধনের পর ব্যাকস্পেসে মূল Avro-ফল ফেরানো (English-এর মতো undo)।
 - ✅ **Step 3 — English smart mode** (বাকি: English next-word, bigram ডেটা লাগবে)।
 - ✅ **Step 4 — AI অ্যাকশন** (ডিভাইসে পাস, ৮ ডিসেম্বর)।
 
@@ -67,7 +68,7 @@
 ## বাকি (PENDING)
 
 0. **[pending device test] IPA → Public রিলিজ রিপো (৮ ডিসেম্বর ২০২৬, commit `0ac6078`):** `.github/workflows/build_ipa.yml`-এর শেষ ধাপ বদলে বিল্ড হওয়া `Sweetkey.ipa` এখন `thesylusx/Sweetkey-ipa`-এর `latest-ipa` Release-এ আপলোড হয় (`softprops/action-gh-release@v2`, `token: secrets.RELEASE_REPO_TOKEN`, `overwrite_files: true`); মূল রিপো Private থাকে। বিদ্যমান build step অপরিবর্তিত। যাচাই বাকি: (ক) `Sweetkey-ipa` Public রিপোতে অন্তত একটি commit আছে কি, (খ) `RELEASE_REPO_TOKEN` secret মূল রিপোতে সেট ও Sweetkey-ipa-তে Contents: write অনুমতি আছে কি, (গ) Actions সবুজ হয়ে Release-এ `.ipa` আসে কি, (ঘ) LCSign-এ Release asset URL থেকে 404 ছাড়া নামে কি।
-1. Step 2 নতুন দিক (উপরে; এখন 2.3 থেকে চলবে)।
+1. Step 2 নতুন দিক (উপরে; ২.২ ও ২.৩ ডিভাইস টেস্টের অপেক্ষায়)।
 2. English next-word (ছোট bigram ফাইল), AI-ফল replace-মোড (বাংলা `deleteBackward` আচরণ যাচাই করে)।
 3. Custom থিমের রং বাছাইয়ের UI (`KeyboardSettings.custom*Hex` আছে)।
 4. `BanglaPhoneticEngine.swift` (~২৭ KB) ভাগ + `knownWord(for:)`।
