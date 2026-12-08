@@ -61,6 +61,7 @@
 
 ## বাকি (PENDING)
 
+0. **[pending device test] IPA → Public রিলিজ রিপো (৮ ডিসেম্বর ২০২৬, commit `0ac6078`):** `.github/workflows/build_ipa.yml`-এর শেষ ধাপ বদলে বিল্ড হওয়া `Sweetkey.ipa` এখন `thesylusx/Sweetkey-ipa`-এর `latest-ipa` Release-এ আপলোড হয় (`softprops/action-gh-release@v2`, `token: secrets.RELEASE_REPO_TOKEN`, `overwrite_files: true`); মূল রিপো Private থাকে। বিদ্যমান build step অপরিবর্তিত। যাচাই বাকি: (ক) `Sweetkey-ipa` Public রিপোতে অন্তত একটি commit আছে কি, (খ) `RELEASE_REPO_TOKEN` secret মূল রিপোতে সেট ও Sweetkey-ipa-তে Contents: write অনুমতি আছে কি, (গ) Actions সবুজ হয়ে Release-এ `.ipa` আসে কি, (ঘ) LCSign-এ Release asset URL থেকে 404 ছাড়া নামে কি।
 1. Step 2 নতুন দিক (উপরে)।
 2. English next-word (ছোট bigram ফাইল), AI-ফল replace-মোড (বাংলা `deleteBackward` আচরণ যাচাই করে)।
 3. Custom থিমের রং বাছাইয়ের UI (`KeyboardSettings.custom*Hex` আছে)।
