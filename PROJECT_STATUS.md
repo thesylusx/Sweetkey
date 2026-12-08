@@ -2,6 +2,14 @@
 
 শেষ আপডেট: ৮ ডিসেম্বর ২০২৬। পুরোনো ইতিহাস: `PROJECT_NOTES.md` (২২ নং এন্ট্রি পর্যন্ত, বড়, পুরোটা পড়া যায় না) ও `CHANGELOG.md` (৪ ডিসেম্বর পর্যন্ত) — দরকার হলে পড়ুন। **ফাইলের সাথে কোড না মিললে কোডই সত্য।**
 
+## ⭐ নতুন দিক (ইউজারের নির্দেশ, ৮ ডিসেম্বর ২০২৬) — নতুন চ্যাটে আগে এটা পড়ুন
+
+- ইউজার শব্দ ধরে ধরে ফিক্স চান না ("সারা জীবন লেগে যাবে")। লক্ষ্য: **Gboard / iPhone-এর ডিফল্ট কিবোর্ডের মতো** বাংলা টাইপ, বানান, সাজেশন, অটো-কারেক্ট।
+- **ভুল/এলোমেলো Banglish বানানেও সঠিক শব্দ আসতে হবে:** `karekt`, `karkt`, `kartekt` → কারেক্ট। বড়-ছোট হাতের (case-sensitive `T`) সঠিক বানান লিখতে হবে না।
+- নীতি: নিজে যুক্তি না বানিয়ে **তৈরি ওপেন-সোর্স/অনলাইন রিসোর্স কপি-ডাউনলোড করে মার্জ**। দরকার হলে Avro ফোনেটিক ইঞ্জিন বাদ/অবনমিত করা যাবে (ইউজারের অনুমতি আছে)। সবকিছু সহজে, প্রায় কপি-পেস্ট ফাইলে।
+- ৮ ডিসেম্বরের ডিভাইস টেস্ট: `tyap`→ট্যাপ, `karekT`→কারেক্ট, `kibord`→কিবোর্ড সঠিক (Dakshina ডেটা বসার পর)। **বাকি আসল সমস্যা = ভুল বানানে সহনশীলতা (fuzzy/noisy input) ও সামগ্রিক অটো-কারেক্ট মান।**
+- নতুন চ্যাটে প্রথম কাজ: এই লক্ষ্যে সেরা ওপেন-সোর্স পদ্ধতি বাছাই (প্রার্থী: রোমান-পাশে SymSpell-ধরনের edit-distance + Dakshina বানান-ভ্যারিয়েন্ট ও frequency; AI4Bharat IndicXlit (নিউরাল ট্রান্সলিটারেশন, CoreML/ONNX সম্ভাব্যতা ও মেমোরি যাচাই লাগবে); OpenBangla `riti` ইঞ্জিন) — Gboard/Apple-এর ভেতরের ইঞ্জিন ক্লোজড-সোর্স, তাই হুবহু কপি সম্ভব নয়। প্রতিটার লাইসেন্স/আকার/iOS-এ চলে কি না যাচাই করে নিজে সেরাটা বেছে ইউজারকে জানানো।
+
 ## কাজের নিয়ম (ইউজারের নির্দেশ)
 
 - উত্তর বাংলায় (প্রযুক্তি-শব্দ ইংরেজি); চ্যাটে পুরো ফাইল/লম্বা কোড নয়, শুধু diff।
@@ -15,7 +23,7 @@
 - নিজস্ব Apple Developer অ্যাকাউন্ট নেই (শেয়ার্ড সার্টিফিকেট, নিজে সাইন)। **App Group কাজ করে না** — চেষ্টা করবেন না।
 - সব সেটিংস `KeyboardSettings` দিয়ে `UserDefaults.standard`-এ; **Host App ও কিবোর্ড আলাদা স্টোরেজ** — সব টগল কিবোর্ডের ভেতরের ⚙️ `SettingsPanel`-এ।
 - GIF/স্টিকার/নেটওয়ার্কে Full Access লাগে। কিবোর্ড এক্সটেনশনের মেমোরি সীমা ~৬০MB।
-- ইউজার ল্যাপটপ (Windows 11) থেকে Python স্ক্রিপ্ট চালিয়ে ডেটা বানিয়ে repo-তে আপলোড করতে পারেন (Dakshina লেক্সিকন এভাবেই এসেছে)।
+- ইউজার ল্যাপটপ (Windows 11) থেকে Python স্ক্রিপ্ট চালিয়ে ডেটা বানিয়ে repo-তে আপলোড করতে পারেন (Dakshina লেক্সিকন এভাবেই এসেছে); ২GB+ ডাউনলোডও শেষমেশ সম্ভব হয়েছে।
 
 ## স্থাপত্য
 
@@ -25,25 +33,25 @@
 ## বর্তমান আচরণ (সত্যের উৎস)
 
 - **শব্দ রূপান্তর (`AvroConverter.convert`) ক্রম:** শেখা ম্যাপিং (`LearnedBanglishStore`, tyap→ট্যাপ) → `Tumi`-ধরনের অগ্রাধিকার → `BanglishDictionary.lookup` (হাতে-লেখা `table`, তারপর `banglish_dict.txt`) → `loanExtras` → Avro ইঞ্জিন + যুক্তাক্ষর নিয়ম। স্পেসে অটো-কারেক্ট বন্ধ (প্যানেলে টগল)।
-- **সাজেশন বার (বাংলা):** প্রথম = কনভার্ট ফল; তারপর `dictionarySuggestions` (Banglish প্রিফিক্স, `TightFuzzy`, `DictionaryLoader.phoneticSuggestions` (সমধ্বনি-ক্লাসে কম খরচ; **ক্রম: frequency আগে, তারপর খরচ** — বিরল-কিন্তু-কাছের শব্দ পিছিয়ে পড়ে), `completions`) + শেখা শব্দ। সাজেশনে ট্যাপ: `commitSuggestion` ম্যাপিং শেখে ও বসায়। বাফার খালি হলে পরের-শব্দ পূর্বাভাস (`bn_bigrams.txt`)।
-- **সাজেশন বার (English, Step 3):** টাইপ করা শব্দ + `EnglishAssist` (iOS `UITextChecker`, `en_US`: completions/guesses) + শেখা English শব্দ; শুধু `context == .standard`-এ। `textDidChange`-এও রিফ্রেশ হয় (প্রক্সি হালনাগাদ হওয়ার পর)।
+- **সাজেশন বার (বাংলা):** প্রথম = কনভার্ট ফল; তারপর `dictionarySuggestions` (Banglish প্রিফিক্স, `TightFuzzy`, `DictionaryLoader.phoneticSuggestions` (সমধ্বনি-ক্লাসে কম খরচ; **ক্রম: frequency আগে, তারপর খরচ**), `completions`) + শেখা শব্দ। সাজেশনে ট্যাপ: `commitSuggestion` ম্যাপিং শেখে ও বসায়। বাফার খালি হলে পরের-শব্দ পূর্বাভাস (`bn_bigrams.txt`)।
+- **সাজেশন বার (English, Step 3):** টাইপ করা শব্দ + `EnglishAssist` (iOS `UITextChecker`, `en_US`: completions/guesses) + শেখা English শব্দ; শুধু `context == .standard`-এ। `textDidChange`-এও রিফ্রেশ হয়।
 - **English অটো-কারেক্ট:** `finishEnglishWord(autoCorrect:)` → `autoCorrectEnglishWord()`; চালু শুধু ⚙️ অটো-কারেক্ট টগল (`AvroConverter.autoCorrectEnabled`, বাংলার সাথে একই টগল, ডিফল্ট বন্ধ) + সাধারণ ফিল্ডে। ছোঁয় না: <৩ অক্ষর, `' - @ / _` চিহ্নের আগে, নাম/সব-বড়-হাতের, English শেখা শব্দ (গণনা ≥২)। ঠিক পরে ব্যাকস্পেস = আগের বানান ফেরে + শেখা (`undoEnglishAutoCorrect`)।
-- **AI (Step 4):** AI বাটন → সাজেশন বারে দুই চিপ "🌐 English অনুবাদ" / "✨ Polish / গ্রামার ঠিক" (`AIActions.swift`); ট্যাপে Gemini (`AIService.process(text:mode:)`) → ফল সাজেশন হিসেবে; ট্যাপ করলে কার্সারে বসে, **কিছু মোছে না** (বাংলায় `deleteBackward` গ্রাফিম/স্ক্যালার নিয়ে অনিশ্চয়তা তাই replace করা হয়নি)। উৎস = কার্সারের আগের বর্তমান লাইন (শেষ ৬০০ অক্ষর) + বাফারের বাংলা রূপ। API key ও মডেল `KeyboardSettings.geminiAPIKey/geminiModel`।
-- **`banglish_dict.txt`:** ফরম্যাট `banglish,bangla[,freq]` (CSV); Dakshina bn.translit.sampled train/dev/test মিলিয়ে পরিষ্কার করা; loader-এর সীমা ১–১.৫ লাখ এন্ট্রি। ডিভাইস টেস্ট ভালো: aage, a, ongs, ami, kemon।
-- **বাংলা অঙ্ক (`BanglaDigits`):** বাংলা মোডে নাম্বার রো/১২৩ পেজে ০–৯ (লং-প্রেসে 1–0); ডায়াল-প্যাড সবসময় ইংরেজি। প্যানেলে টগল (ডিফল্ট চালু)।
+- **AI (Step 4):** AI বাটন → সাজেশন বারে দুই চিপ "🌐 English অনুবাদ" / "✨ Polish / গ্রামার ঠিক" (`AIActions.swift`); ট্যাপে Gemini (`AIService.process(text:mode:)`) → ফল সাজেশন হিসেবে; ট্যাপ করলে কার্সারে বসে, **কিছু মোছে না**। উৎস = কার্সারের আগের বর্তমান লাইন (শেষ ৬০০ অক্ষর) + বাফারের বাংলা রূপ। API key ও মডেল `KeyboardSettings.geminiAPIKey/geminiModel`।
+- **`banglish_dict.txt`:** ফরম্যাট `banglish,bangla[,freq]` (CSV); Dakshina bn.translit.sampled train/dev/test মিলিয়ে পরিষ্কার করা; loader-এর সীমা ১–১.৫ লাখ এন্ট্রি।
+- **বাংলা অঙ্ক (`BanglaDigits`):** বাংলা মোডে নাম্বার রো/১২৩ পেজে ০–৯; ডায়াল-প্যাড সবসময় ইংরেজি। প্যানেলে টগল।
 - **থিম:** `KeyboardTheme.all` = ১০টি প্রিসেট + `custom()`; `ThemeChipPicker`; `KeyStyle` স্লাইডার `KeyStyleControls`-এ।
 - **শিফট:** বাংলায় অটো-শিফট নয়, caps-lock বন্ধ; হাতে একবার চাপা Shift (ট ঠ ড ঢ ণ ষ)। গ্লাস ব্যাকগ্রাউন্ড (`blurView`)।
 - **ভাষা মনে রাখা:** `isBanglaMode`-এর `didSet` `KeyboardSettings.defaults`-এ কী `sweetkey.lastLanguageIsBangla` লেখে; `viewDidLoad`-এ ফেরে। ইমেইল/URL-এ জোর করা ইংরেজি সেভ হয় না।
 
 ## সম্পন্ন Step (সংক্ষিপ্ত)
 
-সব থিম/সেটিংস/প্যানেল/ইমোজি/GIF/স্টিকার/ভয়েস; Avro + যুক্তাক্ষর; বড় শব্দতালিকা; গ্লাস; Step 6 পরের-শব্দ পূর্বাভাস (verified); Step 9 শেখা ম্যাপিং (verified)।
+সব থিম/সেটিংস/প্যানেল/ইমোজি/GIF/স্টিকার/ভয়েস; Avro + যুক্তাক্ষর; বড় শব্দতালিকা; গ্লাস; পরের-শব্দ পূর্বাভাস; শেখা ম্যাপিং; বড় Banglish অভিধান (Dakshina)।
 
 **রোডম্যাপ (৭ ধাপ; ৭ ডিসেম্বর ২০২৬ থেকে):**
-- ✅ **Step 1 — ভাষা persistence** (`aeb4123`, ডিভাইসে verified)।
-- 🔄 **Step 2 — Bangla accuracy:** ডেটা বসেছে (২.১ ✅)। বাকি: ২.২ `phoneticSuggestions` ক্রম (খরচ-স্তর আগে, তারপর frequency), ২.৩ `kT`-ধরনের ধ্বনি-নিয়ম, ২.৪ `tyap`→ট্যাপ ও `karekT`→কারেক্ট ডিভাইসে যাচাই (নতুন ডেটা দিয়ে হয়তো আগেই ঠিক)।
-- ✅ **Step 3 — English smart mode** (`fa22b43`, `76bd6a1`, `dcd08d7`, সাজেশন ফিক্স `6d375fb`): build সবুজ, অটো-কারেক্ট ও undo ডিভাইসে পাস। বাকি: English next-word (bigram ডেটা লাগবে)।
-- ✅ **Step 4 — AI অ্যাকশন** (`23c4865`, `96494ee`, `8470e17`): ডিভাইসে পাস (ইউজার নিশ্চিত, ৮ ডিসেম্বর)।
+- ✅ **Step 1 — ভাষা persistence** (`aeb4123`)।
+- 🔄 **Step 2 — Bangla accuracy:** ডেটা বসেছে ও তিন উদাহরণ ঠিক। বাকি = উপরের "নতুন দিক": ভুল বানানে সহনশীল, Gboard-মানের সামগ্রিক সমাধান (ওপেন-সোর্স মেকানিজম বাছাই ও মার্জ)।
+- ✅ **Step 3 — English smart mode** (বাকি: English next-word, bigram ডেটা লাগবে)।
+- ✅ **Step 4 — AI অ্যাকশন** (ডিভাইসে পাস, ৮ ডিসেম্বর)।
 
 ## রোডম্যাপ বাকি
 
@@ -53,7 +61,7 @@
 
 ## বাকি (PENDING)
 
-1. Step 2.2–2.4 (উপরে)।
+1. Step 2 নতুন দিক (উপরে)।
 2. English next-word (ছোট bigram ফাইল), AI-ফল replace-মোড (বাংলা `deleteBackward` আচরণ যাচাই করে)।
 3. Custom থিমের রং বাছাইয়ের UI (`KeyboardSettings.custom*Hex` আছে)।
 4. `BanglaPhoneticEngine.swift` (~২৭ KB) ভাগ + `knownWord(for:)`।
