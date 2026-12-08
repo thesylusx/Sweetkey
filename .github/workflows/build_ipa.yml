@@ -65,6 +65,28 @@ jobs:
           zip -r -y Sweetkey.ipa Payload
           ls -lh Sweetkey.ipa
 
+      # IPA-র ভেতরের আসল ভার্সন/বিল্ড নম্বর যাচাই (অ্যাপ + কিবোর্ড এক্সটেনশন মিলছে কি না) ও Run Summary-তে দেখানো
+      - name: Verify Version Numbers
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/Payload/Sweetkey.app"
+          APPEX="$APP/PlugIns/CustomKeyboardExt.appex"
+          APP_VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist")
+          APP_BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Info.plist")
+          EXT_VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APPEX/Info.plist")
+          EXT_BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APPEX/Info.plist")
+          echo "App:       $APP_VER ($APP_BUILD)"
+          echo "Extension: $EXT_VER ($EXT_BUILD)"
+          {
+            echo "### Sweetkey IPA"
+            echo "- Version: **$APP_VER** · Build: **$APP_BUILD**"
+            echo "- Commit: \`${GITHUB_SHA::7}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$APP_BUILD" != "$BUILD_NUMBER" ] || [ "$EXT_BUILD" != "$BUILD_NUMBER" ] || [ "$APP_VER" != "$EXT_VER" ]; then
+            echo "::error::Version mismatch (app=$APP_VER/$APP_BUILD ext=$EXT_VER/$EXT_BUILD expected build=$BUILD_NUMBER)"
+            exit 1
+          fi
+
       - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
         with:
@@ -80,7 +102,9 @@ jobs:
           repository: thesylusx/Sweetkey-ipa
           token: ${{ secrets.RELEASE_REPO_TOKEN }}
           tag_name: latest-ipa
-          name: Latest Sweetkey IPA
+          name: Latest Sweetkey IPA (build ${{ github.run_number }})
+          body: |
+            Build #${{ github.run_number }} · commit ${{ github.sha }}
           files: ${{ runner.temp }}/Sweetkey.ipa
           overwrite_files: true
           fail_on_unmatched_files: true
