@@ -328,7 +328,8 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
         updateDiagnostics()
     }
 
-    /// শব্দতালিকা লোড হয়েছে কি না ও কিবোর্ড এক্সটেনশনের বাকি মেমোরি (OS-এর সীমার ভেতরে)
+    /// শব্দতালিকা লোড হয়েছে কি না, কিবোর্ড এক্সটেনশনের বাকি মেমোরি (OS-এর সীমার ভেতরে)
+    /// ও ইনস্টল হওয়া বিল্ডের ভার্সন/নম্বর (CFBundleShortVersionString / CFBundleVersion — CI-তে প্রতি রানে বাড়ে)
     private func updateDiagnostics() {
         let loader = DictionaryLoader.shared
         loader.preloadInBackground()
@@ -341,7 +342,10 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
             dictionaryText = "✅ শব্দতালিকা: \(loader.wordCount) শব্দ"
         }
         let megabytes = os_proc_available_memory() / (1024 * 1024)
-        diagnosticLabel.text = dictionaryText + "\nবাকি মেমোরি ≈ \(megabytes) MB"
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        diagnosticLabel.text = dictionaryText + "\nবাকি মেমোরি ≈ \(megabytes) MB" + "\nভার্সন \(version) (build \(build))"
     }
 
     private func updateValueLabels() {
