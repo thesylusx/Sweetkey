@@ -50,7 +50,8 @@ extension KeyboardViewController {
     /// ভুল/এলোমেলো Banglish বানানের জন্য কঙ্কাল-ইনডেক্স (Step 2.2)। ব্যাকগ্রাউন্ডে খোঁজে (main thread ব্লক হয় না);
     /// ফল ফিরলে অবস্থা বদলে গেলে (নতুন অক্ষর, AI আউটপুট ইত্যাদি) আর দেখায় না।
     /// সেরা প্রার্থী (স্কোর < ০.৫) দ্বিতীয় জায়গায় ওঠে; বাকিরা Banglish-প্রিফিক্স সাজেশনের পরে।
-    /// স্পেসে কী বসবে (convertWord) এখানে বদলায় না — সেটা Step 2.3।
+    /// Step 2.4: অটো-কারেক্ট চালু + সাধারণ ফিল্ড হলে স্পেসে যে শব্দ বসবে (`convertWord`-এর সংশোধিত ফল), সেটাই
+    /// প্রথম স্লটে দেখায় (কনভার্ট ফল ২য় স্লটে নামে) — প্রথম স্লট ও স্পেস-কমিটের অসঙ্গতি দূর।
     func refreshSkeletonSuggestions(raw: String, converted: String, dictionaryList: [String], learnedList: [String]) {
         guard raw.count >= 2, panel == .keys else { return }
 
@@ -62,7 +63,12 @@ extension KeyboardViewController {
                       self.aiOutputs.isEmpty, self.nonInsertable.isEmpty else { return }
                 let best = found.filter { $0.score < 0.5 }.prefix(1).map { $0.word }
                 let rest = found.map { $0.word }
-                var shown = self.unique([converted] + best + dictionaryList + rest + learnedList, limit: 4)
+                var first = converted
+                if AvroConverter.autoCorrectEnabled, self.context == .standard {
+                    let corrected = self.converter.convertWord(BanglaPhoneticEngine.foldCase(raw), isStandardContext: true)
+                    if !corrected.isEmpty { first = corrected }
+                }
+                var shown = self.unique([first, converted] + best + dictionaryList + rest + learnedList, limit: 4)
                 if !shown.contains(raw) { shown.append(raw) }
                 self.suggestionBar.update(suggestions: shown)
             }
