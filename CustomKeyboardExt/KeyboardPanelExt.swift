@@ -7,9 +7,17 @@ extension KeyboardViewController {
 
     // MARK: - Suggestions
 
+    /// কঙ্কাল-ইনডেক্স (BanglishSkeletonIndex) একবারই ব্যাকগ্রাউন্ডে আগেভাগে তৈরি হয় (শুধু main thread থেকে পড়া/লেখা)
+    static var skeletonWarmed = false
+
     func refreshSuggestions() {
         nonInsertable.removeAll()
         aiOutputs.removeAll()
+
+        if !KeyboardViewController.skeletonWarmed {
+            KeyboardViewController.skeletonWarmed = true
+            BanglishSkeletonIndex.preload()
+        }
 
         if isBanglaMode {
             guard !currentBuffer.isEmpty else {
@@ -19,12 +27,12 @@ extension KeyboardViewController {
             let raw = currentBuffer
             let folded = BanglaPhoneticEngine.foldCase(raw)
             let converted = converter.convertWord(folded)
-            var list: [String] = [converted]
-            list += converter.dictionarySuggestions(for: folded, limit: 3)
-            list += learnedWords.suggestions(for: converted, language: .bangla)
-            var shown = unique(list, limit: 4)
+            let dictionaryList = converter.dictionarySuggestions(for: folded, limit: 3)
+            let learnedList = learnedWords.suggestions(for: converted, language: .bangla)
+            var shown = unique([converted] + dictionaryList + learnedList, limit: 4)
             if !shown.contains(raw) { shown.append(raw) }
             suggestionBar.update(suggestions: shown)
+            refreshSkeletonSuggestions(raw: raw, converted: converted, dictionaryList: dictionaryList, learnedList: learnedList)
         } else {
             let prefix = currentEnglishPrefix()
             guard !prefix.isEmpty else {
@@ -36,6 +44,28 @@ extension KeyboardViewController {
             list += englishSuggestions(for: prefix)
             list += learnedWords.suggestions(for: prefix, language: .english)
             suggestionBar.update(suggestions: unique(list, limit: 4))
+        }
+    }
+
+    /// ভুল/এলোমেলো Banglish বানানের জন্য কঙ্কাল-ইনডেক্স (Step 2.2)। ব্যাকগ্রাউন্ডে খোঁজে (main thread ব্লক হয় না);
+    /// ফল ফিরলে অবস্থা বদলে গেলে (নতুন অক্ষর, AI আউটপুট ইত্যাদি) আর দেখায় না।
+    /// সেরা প্রার্থী (স্কোর < ০.৫) দ্বিতীয় জায়গায় ওঠে; বাকিরা Banglish-প্রিফিক্স সাজেশনের পরে।
+    /// স্পেসে কী বসবে (convertWord) এখানে বদলায় না — সেটা Step 2.3।
+    func refreshSkeletonSuggestions(raw: String, converted: String, dictionaryList: [String], learnedList: [String]) {
+        guard raw.count >= 2, panel == .keys else { return }
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let found = BanglishSkeletonIndex.ranked(for: raw, limit: 3)
+            guard !found.isEmpty else { return }
+            DispatchQueue.main.async {
+                guard let self = self, self.isBanglaMode, self.currentBuffer == raw,
+                      self.aiOutputs.isEmpty, self.nonInsertable.isEmpty else { return }
+                let best = found.filter { $0.score < 0.5 }.prefix(1).map { $0.word }
+                let rest = found.map { $0.word }
+                var shown = self.unique([converted] + best + dictionaryList + rest + learnedList, limit: 4)
+                if !shown.contains(raw) { shown.append(raw) }
+                self.suggestionBar.update(suggestions: shown)
+            }
         }
     }
 
