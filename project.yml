@@ -10,7 +10,7 @@ settings:
   base:
     SWIFT_VERSION: "5.9"
     CODE_SIGN_STYLE: Automatic
-    MARKETING_VERSION: "1.0.0"
+    MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "1"
 
 targets:
@@ -35,6 +35,9 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Sweetkey
+        # ভার্সন/বিল্ড নম্বর build setting থেকে আসে (CI প্রতি রানে CURRENT_PROJECT_VERSION = run_number দেয়)
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}
         NSMicrophoneUsageDescription: "ভয়েস টাইপিংয়ের জন্য মাইক্রোফোন প্রয়োজন।"
@@ -68,6 +71,9 @@ targets:
       path: CustomKeyboardExt/Info.plist
       properties:
         CFBundleDisplayName: Sweetkey Keyboard
+        # অ্যাপের সাথে হুবহু একই ভার্সন/বিল্ড নম্বর (অমিল হলে সাইন/ইনস্টলে সমস্যা হতে পারে)
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.keyboard-service
           NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).KeyboardViewController"
