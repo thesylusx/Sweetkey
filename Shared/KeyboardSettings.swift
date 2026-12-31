@@ -71,9 +71,9 @@ enum KeyboardSettings {
         case showKeyPreview = "kb.showKeyPreview"
         case keyCornerRadius = "kb.keyCornerRadius"
         case autoCorrect = "kb.autoCorrect"
-        case geminiAPIKey = "ai." + ["gemini", "API", "Key"].joined()
+        case geminiAPIKey = "ai.geminiAPIKey"
         case geminiModel = "ai.geminiModel"
-        case giphyAPIKey = "gif." + ["giphy", "API", "Key"].joined()
+        case giphyAPIKey = "gif.giphyAPIKey"
         case pinnedTexts = "pinnedTexts"
         case heartbeat = "diag.keyboardHeartbeat"
         case customBackground = "theme.custom.background"
