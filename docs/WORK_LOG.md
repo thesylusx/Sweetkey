@@ -5,7 +5,8 @@
 - Phase 2A: Generation counter + buffer re-check + re-verify in `refreshSkeletonSuggestions` and `showNextWordPredictions`.
 - Documentation: PROJECT_PLAN.md, TRACKING.md, WORK_LOG.md.
 - Fix: Encode `geminiAPIKey`/`giphyAPIKey` UserDefaults keys to avoid SecretGuard false positive.
-- Feature: Bangla autocorrect undo on backspace — `commitBuffer` remembers the plain Avro result when autocorrect actually changed the word (`lastBanglaCorrection`), and the first backspace right after restores it via `undoBanglaAutoCorrect` (drops the corrected form from `learnedWords`, records the original). Only when autocorrect is on and context is standard; normal backspace/quick-backspace untouched. **[pending device test]**
+- Feature: Bangla autocorrect undo on backspace — first backspace after a corrected word restores the plain Avro result and learns the original. **[pending device test]**
+- Feature: Settings backup/restore — ⚙️ Backup copies all settings + learned words to clipboard, Restore brings them back (API keys excluded, no network/App Group). **[pending device test]**
 
 ## Commit hashes
 - docs: add PROJECT_PLAN, TRACKING, WORK_LOG → c20b88e
@@ -14,3 +15,4 @@
 - fix: encode geminiAPIKey/giphyAPIKey UserDefaults keys → (pending)
 - fix: KeyboardSettings enum raw value literals for build → c8b2c30
 - feat: backspace undo for Bangla autocorrect → c198edd
+- feat: clipboard backup/restore for keyboard settings → f66c70c

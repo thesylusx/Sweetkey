@@ -7,3 +7,4 @@
 | Docs: PROJECT_PLAN.md, TRACKING.md, WORK_LOG.md | Done | docs/ | c20b88e |
 | Fix KeyboardSettings enum raw value literals (build) | Done | Shared/KeyboardSettings.swift | c8b2c30 |
 | Bangla autocorrect undo on backspace | Done — device test pending | CustomKeyboardExt/KeyboardTypingExt.swift, CustomKeyboardExt/KeyboardViewController.swift | c198edd |
+| Settings backup/restore (clipboard) | Done — device test pending | Shared/KeyboardSettingsBackup.swift, CustomKeyboardExt/SettingsPanel.swift | f66c70c |
