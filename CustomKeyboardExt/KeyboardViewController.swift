@@ -70,6 +70,8 @@ final class KeyboardViewController: UIInputViewController {
     var lastLearnedWordsLoad: Date = .distantPast
     /// stale skeleton suggestion ফলাফল ফেলে দিতে প্রজন্ম-কাউন্টার
     var skeletonSuggestionGeneration: Int = 0
+    /// বাংলা অটো-কারেক্ট সত্যিই শব্দ বদলালে (original = Avro-র ফল, corrected = সংশোধিত) — পরের ব্যাকস্পেসে ফেরাতে
+    var lastBanglaCorrection: (original: String, corrected: String)?
     var deleteHoldTimer: Timer?
     var deleteRepeatTimer: Timer?
     var spaceAccumulator: CGFloat = 0

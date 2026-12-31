@@ -143,6 +143,11 @@ extension KeyboardViewController {
             return
         }
         // নইলে সাধারণ ব্যাকস্পেস: বসে যাওয়া বাংলা টেক্সটই মোছে, ইংরেজি রূপ ফেরত আসে না
+        // (বাংলা অটো-কারেক্টের ঠিক পরেই হলে আগের Avro-ফল ফিরে আসে — `undoBanglaAutoCorrect`)
+        if isBanglaMode && !wholeWord && undoBanglaAutoCorrect() {
+            afterTextChange()
+            return
+        }
         if wholeWord {
             deleteWordBackward()
         } else {
@@ -219,10 +224,38 @@ extension KeyboardViewController {
         let folded = BanglaPhoneticEngine.foldCase(raw)
         // AvroConverter: Banglish অভিধান -> Avro ইঞ্জিন -> অবৈধ যুক্তাক্ষর ঠিক
         let converted = converter.convertWord(folded, isStandardContext: context == .standard)
+        // অটো-কারেক্ট সত্যিই শব্দ বদলালে আগের Avro-ফল মনে রাখি — ঠিক পরের ব্যাকস্পেসে ফেরাতে
+        lastBanglaCorrection = nil
+        if AvroConverter.autoCorrectEnabled, context == .standard {
+            let plain = converter.convertWord(folded, isStandardContext: false)
+            if plain != converted {
+                lastBanglaCorrection = (original: plain, corrected: converted)
+            }
+        }
         textDocumentProxy.insertText(converted)
         learnedWords.record(word: converted, language: .bangla)
         suggestionBar.clear()
         return converted
+    }
+
+    // MARK: - বাংলা অটো-কারেক্ট undo
+
+    /// অটো-কারেক্টের ঠিক পরে (সংশোধিত শব্দ + স্পেস) ব্যাকস্পেস চাপলে আগের Avro-ফল ফিরে আসে আর মূল রূপটি
+    /// শেখা-তালিকায় যায়, যাতে পরের বার আর বদল না হয় (English-এর `undoEnglishAutoCorrect`-এর মতো)।
+    /// ফেরানো হলে true — তখন সাধারণ ব্যাকস্পেস চলে না।
+    func undoBanglaAutoCorrect() -> Bool {
+        guard let last = lastBanglaCorrection else { return false }
+        lastBanglaCorrection = nil
+        let proxy = textDocumentProxy
+        guard (proxy.documentContextBeforeInput ?? "").hasSuffix(last.corrected + " ") else { return false }
+        // শেষের স্পেস + সংশোধিত শব্দ মুছি (প্রতি ডাকে এক Character), তারপর আগের Avro-ফল + স্পেস বসাই
+        for _ in 0..<(last.corrected.count + 1) {
+            proxy.deleteBackward()
+        }
+        proxy.insertText(last.original + " ")
+        learnedWords.forget(word: last.corrected, language: .bangla)
+        learnedWords.record(word: last.original, language: .bangla)
+        return true
     }
 
     /// English মোডে কার্সারের ঠিক আগের অসম্পূর্ণ শব্দ (শুধু ASCII অক্ষর/')
@@ -267,6 +300,7 @@ extension KeyboardViewController {
     func commitSuggestion(_ word: String) {
         let folded = BanglaPhoneticEngine.foldCase(currentBuffer)
         currentBuffer = ""
+        lastBanglaCorrection = nil
         // ডিফল্ট ফলের সাথে মিললে শেখার দরকার নেই
         if !folded.isEmpty, converter.convertWord(folded, isStandardContext: false) != word {
             LearnedBanglishStore.save(folded, bangla: word)
@@ -278,6 +312,7 @@ extension KeyboardViewController {
     }
 
     func insertSuggestedWord(_ word: String, replacing prefix: String, language: BanglaPhoneticEngine.Language) {
+        lastBanglaCorrection = nil
         for _ in 0..<prefix.count {
             textDocumentProxy.deleteBackward()
         }
