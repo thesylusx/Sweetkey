@@ -54,12 +54,16 @@ extension KeyboardViewController {
     /// প্রথম স্লটে দেখায় (কনভার্ট ফল ২য় স্লটে নামে) — প্রথম স্লট ও স্পেস-কমিটের অসঙ্গতি দূর।
     func refreshSkeletonSuggestions(raw: String, converted: String, dictionaryList: [String], learnedList: [String]) {
         guard raw.count >= 2, panel == .keys else { return }
+        let generation = self.skeletonSuggestionGeneration &+ 1
+        self.skeletonSuggestionGeneration = generation
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let found = BanglishSkeletonIndex.ranked(for: raw, limit: 3)
             guard !found.isEmpty else { return }
             DispatchQueue.main.async {
-                guard let self = self, self.isBanglaMode, self.currentBuffer == raw,
+                guard let self = self,
+                      self.skeletonSuggestionGeneration == generation,   // stale results ignored
+                      self.isBanglaMode, self.currentBuffer == raw,
                       self.aiOutputs.isEmpty, self.nonInsertable.isEmpty else { return }
                 let best = found.filter { $0.score < 0.5 }.prefix(1).map { $0.word }
                 let rest = found.map { $0.word }

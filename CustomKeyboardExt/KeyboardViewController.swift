@@ -66,6 +66,10 @@ final class KeyboardViewController: UIInputViewController {
     var lastSpaceTap = Date.distantPast
     var nonInsertable = Set<String>()
     var aiOutputs = Set<String>()
+    /// learnedWords.load() অপ্রয়োজনীয় JSON reload এড়াতে শেষ লোডের সময়
+    var lastLearnedWordsLoad: Date = .distantPast
+    /// stale skeleton suggestion ফলাফল ফেলে দিতে প্রজন্ম-কাউন্টার
+    var skeletonSuggestionGeneration: Int = 0
     var deleteHoldTimer: Timer?
     var deleteRepeatTimer: Timer?
     var spaceAccumulator: CGFloat = 0
@@ -96,6 +100,7 @@ final class KeyboardViewController: UIInputViewController {
         view.backgroundColor = .clear
         inputView?.backgroundColor = .clear
         learnedWords.load()
+        lastLearnedWordsLoad = Date()
         AvroConverter.isLearnedWord = { [weak self] word in
             self?.learnedWords.contains(word) ?? false
         }
@@ -110,7 +115,11 @@ final class KeyboardViewController: UIInputViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         KeyboardSettings.touchHeartbeat()
-        learnedWords.load()
+        // স্বাভাবিক appear-এ বারবার JSON reload এড়ানো; ডেটা সত্যিই বদলালে (reset notification) load হয়
+        if Date().timeIntervalSince(lastLearnedWordsLoad) > 2.0 {
+            learnedWords.load()
+            lastLearnedWordsLoad = Date()
+        }
         reloadSettings()
         syncContext()
         updateHeight()
