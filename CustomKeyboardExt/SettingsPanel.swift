@@ -42,6 +42,8 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
     private let fontSlider = UISlider()
 
     private let resetLearnedButton = UIButton(type: .system)
+    private let backupButton = UIButton(type: .system)
+    private let restoreButton = UIButton(type: .system)
     private let diagnosticLabel = UILabel()
 
     private struct ToggleRow {
@@ -160,6 +162,19 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
         resetLearnedButton.addTarget(self, action: #selector(resetLearnedTapped), for: .touchUpInside)
         contentStack.addArrangedSubview(resetLearnedButton)
 
+        // ব্যাকআপ / রিস্টোর (App Group নেই — নতুন IPA ইনস্টলের পর সেটিংস ফেরাতে, ক্লিপবোর্ডের টেক্সট দিয়ে)
+        let backupItems: [(UIButton, String, Selector)] = [
+            (backupButton, "⬆️ Backup (সেটিংস কপি)", #selector(backupTapped)),
+            (restoreButton, "⬇️ Restore (ক্লিপবোর্ড থেকে)", #selector(restoreTapped))
+        ]
+        for (button, title, action) in backupItems {
+            button.setTitle(title, for: .normal)
+            button.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
+            button.contentHorizontalAlignment = .leading
+            button.addTarget(self, action: action, for: .touchUpInside)
+            contentStack.addArrangedSubview(button)
+        }
+
         // ডায়াগনস্টিক
         diagnosticLabel.font = .systemFont(ofSize: 12)
         diagnosticLabel.numberOfLines = 0
@@ -273,6 +288,8 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
         themeLabel.textColor = theme.toolbarText
         closeButton.setTitleColor(theme.accentColor, for: .normal)
         resetLearnedButton.setTitleColor(theme.accentColor, for: .normal)
+        backupButton.setTitleColor(theme.accentColor, for: .normal)
+        restoreButton.setTitleColor(theme.accentColor, for: .normal)
         diagnosticLabel.textColor = theme.toolbarText
 
         for row in toggleRows {
@@ -432,6 +449,32 @@ final class SettingsPanel: UIView, UITextFieldDelegate {
         keyRows[index].field.text = pasted
         store(pasted, at: index)
         delegate?.settingsPanelDidReport("\(keyName(index)) key সেভ হয়েছে")
+    }
+
+    // MARK: - Backup / Restore
+
+    /// সব সেটিংস + শেখা শব্দ ক্লিপবোর্ডে একটি টেক্সট হিসেবে কপি করে (API key বাদ)
+    @objc private func backupTapped() {
+        guard let text = KeyboardSettings.exportBackup() else {
+            delegate?.settingsPanelDidReport("backup তৈরি করা যায়নি")
+            return
+        }
+        UIPasteboard.general.string = text
+        delegate?.settingsPanelDidReport("backup কপি হয়েছে — নতুন ইনস্টলের পর Restore চাপুন")
+    }
+
+    /// ক্লিপবোর্ডের ব্যাকআপ ফিরিয়ে এনে সাথে সাথে কিবোর্ডে প্রয়োগ করে
+    @objc private func restoreTapped() {
+        guard KeyboardSettings.importBackup(UIPasteboard.general.string ?? "") else {
+            delegate?.settingsPanelDidReport("ক্লিপবোর্ডে Sweetkey backup পাওয়া যায়নি")
+            return
+        }
+        // মেমোরির শেখা-শব্দের তালিকাও নতুন ডেটা থেকে লোড হয়
+        NotificationCenter.default.post(name: LearnedWordsManager.didResetNotification, object: nil)
+        reloadValues()
+        delegate?.settingsPanelDidChangeLayout()
+        delegate?.settingsPanelDidSelectTheme(KeyboardSettings.selectedThemeID)
+        delegate?.settingsPanelDidReport("সেটিংস ফিরে এসেছে")
     }
 
     @objc private func closeTapped() {
